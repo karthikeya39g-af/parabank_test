@@ -1,0 +1,27 @@
+{
+  "name": "parabank-qa-assessment",
+  "version": "1.0.0",
+  "description": "Beginner-friendly Playwright QA assessment for ParaBank",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "test:debug": "playwright test --debug",
+    "test:registration": "playwright test tests/registration.spec.js",
+    "test:login": "playwright test tests/login.spec.js",
+    "test:accounts": "playwright test tests/account.spec.js",
+    "test:transfers": "playwright test tests/transfer.spec.js",
+    "test:billpay": "playwright test tests/billpay.spec.js",
+    "test:transactions": "playwright test tests/transactions.spec.js",
+    "report": "playwright show-report"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10"
+  }
+}
