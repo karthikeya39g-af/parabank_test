@@ -1,23 +1,24 @@
-const { test, expect } = require('./fixtures');
+const { test, expect } = require('@playwright/test');
 const { LoginPage } = require('../pages/LoginPage');
+const { RegisterPage } = require('../pages/RegisterPage');
 const { AccountsPage } = require('../pages/AccountsPage');
 const { TransactionPage } = require('../pages/TransactionPage');
-const { getExistingAccountUser, mutationTestsEnabled, toCents } = require('../test-data/userData');
+const { createUser, mutationTestsEnabled, toCents } = require('../test-data/userData');
+const { registerFundedCustomer, captureBankResponse, attachFinancialEvidence } = require('./helpers/financialSetup');
 
-async function login(page, customerStatus) {
-    test.skip(!customerStatus.authenticated, 'Configured customer authentication failed in the single preflight check.');
+async function registerCustomer(page) {
     const loginPage = new LoginPage(page);
-    const credentials = getExistingAccountUser();
+    const registerPage = new RegisterPage(page);
+    const user = createUser();
     await loginPage.openLoginPage();
-    await loginPage.login(credentials.username, credentials.password);
-    if (!(await loginPage.logoutLink.isVisible().catch(() => false))) {
-        test.skip(true, 'Configured demo customer credentials could not authenticate.');
-    }
+    await loginPage.openRegistration();
+    await registerPage.register(user);
+    await expect(registerPage.resultPanel).toContainText('Your account was created successfully.');
+    return user;
 }
 
-test('Overview lists existing customer accounts, balances, and matching Total', async ({ page, customerStatus }) => {
-    await login(page, customerStatus);
-    test.skip(!customerStatus.hasAccount, 'The configured customer has no existing account.');
+test('Overview lists customer accounts, balances, and matching Total', async ({ page }) => {
+    await registerCustomer(page);
     const accountsPage = new AccountsPage(page);
     await accountsPage.openAccountsOverview();
 
@@ -33,8 +34,8 @@ test('Overview lists existing customer accounts, balances, and matching Total', 
     expect(displayedTotalCents).toBe(totalCents);
 });
 
-test('Open account page offers Checking and Savings account types and source selector', async ({ page, customerStatus }) => {
-    await login(page, customerStatus);
+test('Open account page offers Checking and Savings account types and source selector', async ({ page }) => {
+    await registerCustomer(page);
     const accountsPage = new AccountsPage(page);
     await accountsPage.openNewAccount();
     await expect(accountsPage.accountType.locator('option')).toHaveText(['CHECKING', 'SAVINGS']);
@@ -42,26 +43,20 @@ test('Open account page offers Checking and Savings account types and source sel
 });
 
 for (const accountType of ['CHECKING', 'SAVINGS']) {
-    test(`Create a ${accountType.toLowerCase()} account and verify overview balance and initial transaction`, async ({ page, customerStatus }) => {
+    test(`Create a ${accountType.toLowerCase()} account and verify overview balance and initial transaction`, async ({ page }) => {
         test.skip(!mutationTestsEnabled(), 'Set PARABANK_MUTATION_TESTS=true to run account-creation tests.');
-        await login(page, customerStatus);
-        test.skip(!customerStatus.hasFundingAccount, 'A funded source account with at least $100 is required.');
-
-        const accountsPage = new AccountsPage(page);
-        await accountsPage.openAccountsOverview();
-        const beforeAccounts = await accountsPage.getOverviewAccounts();
-        const fundedAccounts = beforeAccounts.filter(account => toCents(account.balance) >= 10000);
-
+        const { accountsPage, accounts: beforeAccounts, source: sourceAccount } = await registerFundedCustomer(page);
         await accountsPage.openNewAccount();
         const sourceOptions = await accountsPage.getSourceAccountOptions();
-        test.skip(sourceOptions.length === 0 || fundedAccounts.length === 0,
-            'A source account with at least $100 is required to open a new account.');
-
-        const sourceAccount = fundedAccounts.find(account => sourceOptions.includes(account.number));
-        test.skip(!sourceAccount, 'No selectable source account has at least $100 available.');
+        test.skip(!sourceOptions.includes(sourceAccount.number), 'The funded source account is not selectable.');
         const beforeSourceCents = toCents(sourceAccount.balance);
 
-        const created = await accountsPage.createAccount(accountType, sourceAccount.number);
+        const { result: created, responses } = await captureBankResponse(
+            page,
+            () => accountsPage.createAccount(accountType, sourceAccount.number),
+            '/createAccount'
+        );
+        expect(responses.some(response => response.status >= 200 && response.status < 300)).toBe(true);
         expect(created).toBe(true);
         await expect(accountsPage.resultPanel).toContainText('Account Opened!');
         await expect(accountsPage.resultPanel).toContainText('Congratulations');
@@ -83,5 +78,11 @@ for (const accountType of ['CHECKING', 'SAVINGS']) {
         await expect(transactionPage.accountIdText).toHaveText(newAccountNumber);
         await expect(transactionPage.accountTypeText).toHaveText(accountType);
         await expect(transactionPage.transactionTable).toContainText('$100.00');
+        await attachFinancialEvidence(
+            { sourceAccount: sourceAccount.number, sourceBalance: sourceAccount.balance, accounts: beforeAccounts },
+            responses,
+            { newAccountNumber, accounts: afterAccounts },
+            await transactionPage.transactionRows.allTextContents()
+        );
     });
 }

@@ -42,20 +42,47 @@ class TransactionPage extends BasePage {
     }
 
     async openAccountActivity(accountNumber) {
-        await this.page.goto(`activity.htm?id=${encodeURIComponent(accountNumber)}`);
+        const [response] = await Promise.all([
+            this.page.waitForResponse(
+                response => response.url().includes('/transactions/month/'),
+                { timeout: 10000 }
+            ).catch(() => null),
+            this.page.goto(`activity.htm?id=${encodeURIComponent(accountNumber)}`)
+        ]);
         await this.accountIdText.waitFor({ state: 'visible' });
+        if (response && response.ok()) {
+            const transactions = await response.json().catch(() => null);
+            if (Array.isArray(transactions)) {
+                if (transactions.length === 0) {
+                    await this.noTransactionsMessage.waitFor({ state: 'visible', timeout: 5000 }).catch(() => null);
+                } else {
+                    await this.transactionRows.nth(transactions.length - 1)
+                        .waitFor({ state: 'visible', timeout: 5000 }).catch(() => null);
+                }
+            }
+        }
     }
 
     async filterActivity(period = 'All', type = 'All') {
         await this.activityPeriod.selectOption(period);
         await this.transactionTypeFilter.selectOption(type);
-        await Promise.all([
+        const [res] = await Promise.all([
             this.page.waitForResponse(
-                res => res.url().includes('/transactions/month/'),
+                response => response.url().includes('/transactions/month/'),
                 { timeout: 10000 }
             ).catch(() => null),
             this.activityGoButton.click()
         ]);
+        if (res && res.ok()) {
+            const data = await res.json().catch(() => null);
+            if (Array.isArray(data)) {
+                if (data.length === 0) {
+                    await this.noTransactionsMessage.waitFor({ state: 'visible', timeout: 5000 }).catch(() => null);
+                } else {
+                    await this.transactionRows.nth(data.length - 1).waitFor({ state: 'visible', timeout: 5000 }).catch(() => null);
+                }
+            }
+        }
     }
 
     async findByTransactionId(id) {
@@ -64,6 +91,9 @@ class TransactionPage extends BasePage {
     }
 
     async getTransactionRows() {
+        if (await this.noTransactionsMessage.isVisible().catch(() => false)) {
+            return [];
+        }
         return this.transactionRows.evaluateAll(rows => rows.map(row =>
             Array.from(row.cells).map(cell => cell.textContent.trim())
         ));

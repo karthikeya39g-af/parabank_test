@@ -78,7 +78,7 @@ test('Login does not trim leading or trailing spaces on username', async ({ page
     await expect(loginPage.logoutLink).toHaveCount(0);
 });
 
-test('Logout prevents direct access to protected pages and enforces session on reload after back navigation', async ({ page }) => {
+test('Logout prevents direct access to protected pages and requires login after reload', async ({ page }) => {
     const loginPage = new LoginPage(page);
     const registerPage = new RegisterPage(page);
     const user = createUser();

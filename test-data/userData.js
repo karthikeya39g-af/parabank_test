@@ -18,17 +18,6 @@ function createUser() {
     };
 }
 
-function getExistingAccountUser() {
-    const username = process.env.PARABANK_USERNAME;
-    const password = process.env.PARABANK_PASSWORD;
-
-    if (!username || !password) {
-        throw new Error('Set PARABANK_USERNAME and PARABANK_PASSWORD in .env.');
-    }
-
-    return { username, password };
-}
-
 function mutationTestsEnabled() {
     return process.env.PARABANK_MUTATION_TESTS === 'true';
 }
@@ -42,4 +31,4 @@ function toCents(value) {
     return negative ? -total : total;
 }
 
-module.exports = { createUser, getExistingAccountUser, mutationTestsEnabled, toCents };
+module.exports = { createUser, mutationTestsEnabled, toCents };
