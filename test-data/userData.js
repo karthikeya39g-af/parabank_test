@@ -33,4 +33,13 @@ function mutationTestsEnabled() {
     return process.env.PARABANK_MUTATION_TESTS === 'true';
 }
 
-module.exports = { createUser, getExistingAccountUser, mutationTestsEnabled };
+function toCents(value) {
+    const cleaned = String(value).replace(/[$,\s]/g, '');
+    const negative = cleaned.startsWith('-');
+    const unsigned = negative ? cleaned.slice(1) : cleaned;
+    const [dollars = '0', cents = ''] = unsigned.split('.');
+    const total = Number(dollars) * 100 + Number((cents + '00').slice(0, 2));
+    return negative ? -total : total;
+}
+
+module.exports = { createUser, getExistingAccountUser, mutationTestsEnabled, toCents };

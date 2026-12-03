@@ -62,6 +62,7 @@ class RegisterPage extends BasePage {
     }
 
     async fillRegistrationForm(user, password = user.password, confirmation = password) {
+        await this.page.waitForLoadState('load');
         await this.firstName.fill(user.firstName || '');
         await this.lastName.fill(user.lastName || '');
         await this.address.fill(user.address || '');

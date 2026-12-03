@@ -12,7 +12,15 @@ class TransferPage extends BasePage {
     }
 
     async openTransfer() {
-        await this.transferLink.click();
+        await Promise.all([
+            this.page.waitForResponse(
+                res => res.url().includes('/services_proxy/bank/customers/') && res.url().includes('/accounts'),
+                { timeout: 10000 }
+            ).catch(() => null),
+            this.transferLink.click()
+        ]);
+        await this.amount.waitFor({ state: 'visible' });
+        await this.fromAccount.locator('option').first().waitFor({ state: 'attached', timeout: 3000 }).catch(() => null);
     }
 
     async transferFunds(amount, fromAccount, toAccount) {

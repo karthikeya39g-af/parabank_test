@@ -16,10 +16,19 @@ class BillPayPage extends BasePage {
         this.fromAccount = page.locator('select[name="fromAccountId"]');
         this.payButton = page.getByRole('button', { name: 'Send Payment' });
         this.resultPanel = page.locator('#rightPanel');
+        this.visibleErrors = page.locator('#rightPanel .error:visible');
     }
 
     async openBillPay() {
-        await this.billPayLink.click();
+        await Promise.all([
+            this.page.waitForResponse(
+                res => res.url().includes('/services_proxy/bank/customers/') && res.url().includes('/accounts'),
+                { timeout: 10000 }
+            ).catch(() => null),
+            this.billPayLink.click()
+        ]);
+        await this.payeeName.waitFor({ state: 'visible' });
+        await this.fromAccount.locator('option').first().waitFor({ state: 'attached', timeout: 3000 }).catch(() => null);
     }
 
     async payBill({ name = 'Test Payee', address = '1 Sample Road', city = 'Test City',

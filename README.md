@@ -37,6 +37,8 @@ cp .env.example .env
 
 Edit `.env` to set `PARABANK_USERNAME` and `PARABANK_PASSWORD` to a ParaBank demo customer with at least one account. Keep `.env` private; it is ignored by Git. Never commit real personal or bank information.
 
+Account-dependent tests make one read-only, worker-scoped login check and inspect the customer's account count and balances. If authentication fails, those tests skip without retrying the credentials. The test suite does not print credential values.
+
 ## Run tests
 
 ```bash

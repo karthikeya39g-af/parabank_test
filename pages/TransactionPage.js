@@ -15,20 +15,64 @@ class TransactionPage extends BasePage {
         this.findByDateRangeButton = page.locator('#findByDateRange');
         this.findByAmountButton = page.locator('#findByAmount');
         this.transactionRows = page.locator('#transactionTable tbody tr');
+        this.transactionLinks = page.locator('#transactionTable tbody tr a');
+        this.transactionTable = page.locator('#transactionTable');
+        this.noTransactionsMessage = page.locator('#noTransactions');
+        this.accountIdText = page.locator('#accountId');
+        this.accountTypeText = page.locator('#accountType');
+        this.balanceText = page.locator('#balance');
+        this.availableBalanceText = page.locator('#availableBalance');
+        this.activityPeriod = page.locator('#month');
+        this.transactionTypeFilter = page.locator('#transactionType');
+        this.activityGoButton = page.locator('input[value="Go"]');
         this.resultPanel = page.locator('#rightPanel');
+        this.visibleErrors = page.locator('#rightPanel .error:visible');
     }
 
     async openFindTransactions() {
-        await this.findTransactionsLink.click();
+        await Promise.all([
+            this.page.waitForResponse(
+                res => res.url().includes('/services_proxy/bank/customers/') && res.url().includes('/accounts'),
+                { timeout: 10000 }
+            ).catch(() => null),
+            this.findTransactionsLink.click()
+        ]);
+        await this.accountNumber.waitFor({ state: 'visible' });
+        await this.accountNumber.locator('option').first().waitFor({ state: 'attached', timeout: 3000 }).catch(() => null);
     }
 
     async openAccountActivity(accountNumber) {
         await this.page.goto(`activity.htm?id=${encodeURIComponent(accountNumber)}`);
+        await this.accountIdText.waitFor({ state: 'visible' });
+    }
+
+    async filterActivity(period = 'All', type = 'All') {
+        await this.activityPeriod.selectOption(period);
+        await this.transactionTypeFilter.selectOption(type);
+        await Promise.all([
+            this.page.waitForResponse(
+                res => res.url().includes('/transactions/month/'),
+                { timeout: 10000 }
+            ).catch(() => null),
+            this.activityGoButton.click()
+        ]);
     }
 
     async findByTransactionId(id) {
         await this.transactionId.fill(String(id));
         await this.findByIdButton.click();
+    }
+
+    async getTransactionRows() {
+        return this.transactionRows.evaluateAll(rows => rows.map(row =>
+            Array.from(row.cells).map(cell => cell.textContent.trim())
+        ));
+    }
+
+    async getTransactionHrefs() {
+        return this.transactionLinks.evaluateAll(links =>
+            links.map(link => link.getAttribute('href') || '')
+        );
     }
 
     async findByAmount(amount) {

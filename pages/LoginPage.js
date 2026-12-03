@@ -44,6 +44,7 @@ class LoginPage extends BasePage {
 
     async openRegistration() {
         await this.registerLink.click();
+        await this.page.waitForLoadState('load');
     }
 
     async logout() {
