@@ -9,6 +9,8 @@ class TransferPage extends BasePage {
         this.toAccount = page.locator('#toAccountId');
         this.transferButton = page.getByRole('button', { name: 'Transfer' });
         this.resultPanel = page.locator('#rightPanel');
+        this.successPanel = page.locator('#showResult');
+        this.errorPanel = page.locator('#showError');
     }
 
     async openTransfer() {
@@ -23,10 +25,14 @@ class TransferPage extends BasePage {
         await this.fromAccount.locator('option').first().waitFor({ state: 'attached', timeout: 3000 }).catch(() => null);
     }
 
-    async transferFunds(amount, fromAccount, toAccount) {
+    async fillTransfer(amount, fromAccount, toAccount) {
         await this.amount.fill(String(amount));
         if (fromAccount) await this.fromAccount.selectOption(fromAccount);
         if (toAccount) await this.toAccount.selectOption(toAccount);
+    }
+
+    async transferFunds(amount, fromAccount, toAccount) {
+        await this.fillTransfer(amount, fromAccount, toAccount);
         await this.transferButton.click();
     }
 

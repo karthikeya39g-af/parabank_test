@@ -12,6 +12,7 @@
     "test:transfers": "playwright test tests/transfer.spec.js",
     "test:billpay": "playwright test tests/billpay.spec.js",
     "test:transactions": "playwright test tests/transactions.spec.js",
+    "test:security": "playwright test tests/security.spec.js",
     "report": "playwright show-report"
   },
   "keywords": [],

@@ -7,13 +7,14 @@ Automated testing of the [ParaBank demo banking application](https://parabank.pa
 This project tests the main banking features and checks whether the application behaves correctly.
 
 **Modules tested:**
-- User Registration and Login
+- User Registration and Login (including Forgot Login Info via `CustomerLookupPage`)
 - Account Creation and Overview
 - Fund Transfers
 - Bill Payments
 - Account Activity and Transaction History
+- Security and Server Error Handling (`tests/security.spec.js`)
 
-Tests include positive, negative, boundary, and edge-case scenarios.
+Tests include positive, negative, boundary, security, and error-handling scenarios.
 
 ## 2. Technologies Used
 
@@ -29,9 +30,9 @@ Tests include positive, negative, boundary, and edge-case scenarios.
 
 ```text
 parabank-qa-assessment/
-├── pages/          # Page classes, selectors and actions
-├── tests/          # Automated test cases
-│   └── helpers/    # Reusable test setup
+├── pages/          # Page classes, selectors and actions (incl. CustomerLookupPage)
+├── tests/          # Automated test cases (7 spec files, 114 tests total)
+│   └── helpers/    # Reusable test setup, response capture, and defect helpers
 ├── test-data/      # Test data and utility functions
 ├── docs/           # Test cases and reports
 ├── playwright.config.js
@@ -91,6 +92,7 @@ npm run test:accounts
 npm run test:transfers
 npm run test:billpay
 npm run test:transactions
+npm run test:security
 ```
 
 **Open the browser while tests run:**
@@ -123,22 +125,29 @@ To enable them deliberately, run:
 PARABANK_MUTATION_TESTS=true npm test
 ```
 
-These tests use disposable customers. Some negative financial tests are designed to identify invalid operations accepted by the application. Refer to `docs/bug-report.md` for the findings.
+These tests use disposable customers. Some negative financial tests are designed to identify invalid operations accepted by the application (annotated with `knownDefect(...)`). Refer to `docs/bug-report.md` for the findings.
 
-## 7. Latest Test Results
+## 7. Suite Inventory and Latest Results
 
-Latest complete default run: **December 3, 2026**
+**Current automated suite (updated December 4, 2026):** `114 tests in 7 files` (verified via `npx playwright test --list`).
 
-| Result | Count |
-|---|---:|
-| Total tests | 50 |
-| Passed | 32 |
-| Failed | 0 |
-| Skipped | 18 |
+| Spec file | Area | Tests |
+|---|---|---:|
+| `tests/registration.spec.js` | Registration (`REG-01`–`REG-28`) | 23 |
+| `tests/login.spec.js` | Login, Logout & Customer Lookup (`LOG-01`–`LOG-15`) | 15 |
+| `tests/account.spec.js` | Account Overview & Creation (`ACC-01`–`ACC-08`) | 8 |
+| `tests/transfer.spec.js` | Fund Transfers (`TRF-01`–`TRF-17`) | 17 |
+| `tests/billpay.spec.js` | Bill Payments (`BP-01`–`BP-23`) | 23 |
+| `tests/transactions.spec.js` | Account Activity & Transaction Search (`TXN-01`–`TXN-18`) | 21 |
+| `tests/security.spec.js` | Security & Server Error Handling (`SEC-01`–`SEC-04`, `ERR-01`–`ERR-03`) | 7 |
+| **Total** | | **114** |
 
-**Execution time:** 6.8 minutes.
-
-The 18 skipped tests are financial mutation tests disabled by the default safety setting.
+- **Default mode (`PARABANK_MUTATION_TESTS=false`):** 73 non-mutation tests are enabled and **41 financial mutation tests** are skipped by design.
+- **Latest historical complete default run (December 3, 2026, 50-test suite):** 32 passed, 0 failed, 18 skipped (6.8 minutes).
+- **Latest focused verification runs (December 4, 2026, after expanding to 114 tests):**
+  - `LOG-11`, `SEC-03`, `ERR-01`, `ERR-02`: 4 passed (`47.2s`).
+  - `ACC-01`, `LOG-02`, `LOG-03`: 3 passed (`25.8s`).
+  - `LOG-10` (`' OR '1'='1`): blocked on the public host by Cloudflare security verification.
 
 ## 8. Test Design
 

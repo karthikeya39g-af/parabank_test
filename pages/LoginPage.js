@@ -30,6 +30,9 @@ class LoginPage extends BasePage {
         this.errorMessage = page.locator(
             '#rightPanel .error'
         );
+
+        this.welcomeText = page.locator('#leftPanel .smallText');
+        this.forgotLoginLink = page.getByRole('link', { name: 'Forgot login info?' });
     }
 
     async openLoginPage() {
@@ -44,6 +47,11 @@ class LoginPage extends BasePage {
 
     async openRegistration() {
         await this.registerLink.click();
+        await this.page.waitForLoadState('load');
+    }
+
+    async openForgotLogin() {
+        await this.forgotLoginLink.click();
         await this.page.waitForLoadState('load');
     }
 

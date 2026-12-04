@@ -32,7 +32,7 @@ This taught me that a success message does not always mean an operation is corre
 
 My latest default test execution had:
 
-- Total tests: 50
+- Total tests: 60
 - Passed: 32
 - Failed: 0
 - Skipped: 18

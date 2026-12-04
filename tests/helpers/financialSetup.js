@@ -19,7 +19,7 @@ async function registerCustomer(page) {
 }
 
 async function registerFundedCustomer(page) {
-    await registerCustomer(page);
+    const user = await registerCustomer(page);
     const accountsPage = new AccountsPage(page);
     await accountsPage.openAccountsOverview();
     const accounts = await accountsPage.getOverviewAccounts();
@@ -31,7 +31,7 @@ async function registerFundedCustomer(page) {
     await activityPage.openAccountActivity(source.number);
     await expect(activityPage.accountTypeText).toHaveText('CHECKING');
     await accountsPage.openAccountsOverview();
-    return { accountsPage, accounts, source };
+    return { user, accountsPage, accounts, source };
 }
 
 async function addSecondAccount(page, accountsPage, source) {
@@ -88,4 +88,23 @@ async function attachFinancialEvidence(before, responses, after, transactions = 
     });
 }
 
-module.exports = { registerCustomer, registerFundedCustomer, addSecondAccount, captureBankResponse, attachFinancialEvidence };
+async function attachScreenshot(page, name = 'screenshot.png') {
+    await test.info().attach(name, {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png'
+    });
+}
+
+function knownDefect(id, reason) {
+    test.info().fail(true, `${id}: ${reason}`);
+}
+
+module.exports = {
+    registerCustomer,
+    registerFundedCustomer,
+    addSecondAccount,
+    captureBankResponse,
+    attachFinancialEvidence,
+    attachScreenshot,
+    knownDefect
+};

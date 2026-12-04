@@ -1,20 +1,19 @@
 const { test, expect } = require('@playwright/test');
-const { LoginPage } = require('../pages/LoginPage');
-const { RegisterPage } = require('../pages/RegisterPage');
 const { AccountsPage } = require('../pages/AccountsPage');
 const { BillPayPage } = require('../pages/BillPayPage');
 const { TransactionPage } = require('../pages/TransactionPage');
-const { createUser, mutationTestsEnabled, toCents } = require('../test-data/userData');
-const { registerFundedCustomer, captureBankResponse, attachFinancialEvidence } = require('./helpers/financialSetup');
+const { mutationTestsEnabled, toCents } = require('../test-data/userData');
+const {
+    registerCustomer,
+    registerFundedCustomer,
+    captureBankResponse,
+    attachFinancialEvidence,
+    attachScreenshot,
+    knownDefect
+} = require('./helpers/financialSetup');
 
-async function registerValidationCustomer(page) {
-    const loginPage = new LoginPage(page);
-    const registerPage = new RegisterPage(page);
-    await loginPage.openLoginPage();
-    await loginPage.openRegistration();
-    await registerPage.register(createUser());
-    await expect(registerPage.resultPanel).toContainText('Your account was created successfully.');
-}
+const SKIP_REASON = 'Financial tests are turned off (PARABANK_MUTATION_TESTS=false).';
+const BILL_PAY_REQUEST = '**/services_proxy/bank/billpay**';
 
 async function verifyBillPaymentTransaction(page, transactionPage, amount) {
     const row = transactionPage.transactionRows.filter({ hasText: 'Bill Payment to Test Payee' }).last();
@@ -33,72 +32,113 @@ async function verifyBillPaymentTransaction(page, transactionPage, amount) {
     return { transactionId, details };
 }
 
-test('Bill Pay form shows payee, account and payment fields', async ({ page }) => {
-    await registerValidationCustomer(page);
+// Registers a customer, notes the first account and its balance, and blocks the
+// payment request so a validation bug can never send a real payment.
+async function prepareValidationCheck(page) {
+    await registerCustomer(page);
+    const accountsPage = new AccountsPage(page);
+    await accountsPage.openAccountsOverview();
+    const accounts = await accountsPage.getOverviewAccounts();
+    expect(accounts.length).toBeGreaterThan(0);
+    await page.route(BILL_PAY_REQUEST, route => route.abort());
     const billPayPage = new BillPayPage(page);
     await billPayPage.openBillPay();
-    await expect(billPayPage.payeeName).toBeVisible();
-    await expect(billPayPage.address).toBeVisible();
-    await expect(billPayPage.city).toBeVisible();
-    await expect(billPayPage.state).toBeVisible();
-    await expect(billPayPage.zipCode).toBeVisible();
-    await expect(billPayPage.phone).toBeVisible();
-    await expect(billPayPage.accountNumber).toBeVisible();
-    await expect(billPayPage.verifyAccount).toBeVisible();
-    await expect(billPayPage.amount).toBeVisible();
-    await expect(billPayPage.fromAccount).toBeVisible();
-    await expect(billPayPage.payButton).toBeVisible();
+    return { accountsPage, billPayPage, sourceNumber: accounts[0].number, before: toCents(accounts[0].balance) };
+}
+
+async function expectBalanceUnchanged(accountsPage, sourceNumber, before) {
+    await accountsPage.openAccountsOverview();
+    expect(toCents(await accountsPage.getBalance(sourceNumber))).toBe(before);
+}
+
+test('BP-01 Bill Pay form shows payee, account and payment fields', async ({ page }) => {
+    await registerCustomer(page);
+    const billPayPage = new BillPayPage(page);
+    await billPayPage.openBillPay();
+    for (const field of [
+        billPayPage.payeeName, billPayPage.address, billPayPage.city, billPayPage.state,
+        billPayPage.zipCode, billPayPage.phone, billPayPage.accountNumber, billPayPage.verifyAccount,
+        billPayPage.amount, billPayPage.fromAccount, billPayPage.payButton
+    ]) {
+        await expect(field).toBeVisible();
+    }
 });
 
-for (const [label, amount, account, verifyAccount, expectedError] of [
-    ['empty payee details', '1.00', '000000000', '000000000', 'Payee name is required.'],
-    ['empty payment amount', '', '000000000', '000000000', 'The amount cannot be empty.'],
-    ['invalid account data', '1.00', 'invalid', 'invalid', 'Please enter a valid number.'],
-    ['mismatched account numbers', '1.00', '000000000', '111111111', 'The account numbers do not match.'],
-    ['non-numeric payment', 'abc', '000000000', '000000000', 'Please enter a valid amount.']
+for (const [id, label, amount, account, verifyAccount, expectedError] of [
+    ['BP-04', 'empty payee details', '1.00', '000000000', '000000000', 'Payee name is required.'],
+    ['BP-05', 'empty payment amount', '', '000000000', '000000000', 'The amount cannot be empty.'],
+    ['BP-06', 'invalid account data', '1.00', 'invalid', 'invalid', 'Please enter a valid number.'],
+    ['BP-07', 'mismatched account numbers', '1.00', '000000000', '111111111', 'The account numbers do not match.'],
+    ['BP-08', 'non-numeric payment', 'abc', '000000000', '000000000', 'Please enter a valid amount.']
 ]) {
-    test(`Bill Pay client validation rejects ${label}`, async ({ page }) => {
+    test(`${id} Bill Pay client validation rejects ${label}`, async ({ page }) => {
         test.setTimeout(60000);
-        await registerValidationCustomer(page);
-        const accountsPage = new AccountsPage(page);
-        await accountsPage.openAccountsOverview();
-        const accounts = await accountsPage.getOverviewAccounts();
-        expect(accounts.length).toBeGreaterThan(0);
-        const sourceNumber = accounts[0].number;
-        const before = toCents(accounts[0].balance);
-
-        // These cases check form validation only. Block the financial endpoint
-        // so even an application validation bug cannot submit a payment.
-        await page.route('**/services_proxy/bank/billpay**', route => route.abort());
-
-        const billPayPage = new BillPayPage(page);
-        await billPayPage.openBillPay();
+        const { accountsPage, billPayPage, sourceNumber, before } = await prepareValidationCheck(page);
+        const emptyPayee = label === 'empty payee details';
         await billPayPage.payBill({
-            name: label === 'empty payee details' ? '' : 'Test Payee',
-            address: label === 'empty payee details' ? '' : '1 Sample Road',
-            city: label === 'empty payee details' ? '' : 'Test City',
-            state: label === 'empty payee details' ? '' : 'CA',
-            zipCode: label === 'empty payee details' ? '' : '90210',
-            phone: label === 'empty payee details' ? '' : '5551234567',
+            name: emptyPayee ? '' : 'Test Payee',
+            address: emptyPayee ? '' : '1 Sample Road',
+            city: emptyPayee ? '' : 'Test City',
+            state: emptyPayee ? '' : 'CA',
+            zipCode: emptyPayee ? '' : '90210',
+            phone: emptyPayee ? '' : '5551234567',
             accountNumber: account,
             verifyAccount,
             amount,
             fromAccount: sourceNumber
         });
         await expect(billPayPage.visibleErrors).toContainText([expectedError]);
-
-        await accountsPage.openAccountsOverview();
-        const updatedRow = accountsPage.accountRows.filter({ hasText: sourceNumber });
-        expect(toCents(await updatedRow.locator('td').nth(1).textContent())).toBe(before);
+        await expectBalanceUnchanged(accountsPage, sourceNumber, before);
     });
 }
 
-test('Pay a dummy bill and verify the funding balance changes and activity is recorded', async ({ page }) => {
-    test.skip(!mutationTestsEnabled(), 'Set PARABANK_MUTATION_TESTS=true to run bill-payment tests.');
+// BP-13 to BP-19: each payee field on its own (messages from the ParaBank bill pay page).
+for (const [id, field, message] of [
+    ['BP-13', 'address', 'Address is required.'],
+    ['BP-14', 'city', 'City is required.'],
+    ['BP-15', 'state', 'State is required.'],
+    ['BP-16', 'zipCode', 'Zip Code is required.'],
+    ['BP-17', 'phone', 'Phone number is required.'],
+    ['BP-18', 'accountNumber', 'Account number is required.'],
+    ['BP-19', 'verifyAccount', 'Account number is required.']
+]) {
+    test(`${id} Bill Pay requires payee ${field} on its own`, async ({ page }) => {
+        test.setTimeout(60000);
+        const { accountsPage, billPayPage, sourceNumber, before } = await prepareValidationCheck(page);
+        const details = { accountNumber: '12345', verifyAccount: '12345', amount: '1.00', fromAccount: sourceNumber };
+        details[field] = '';
+
+        await billPayPage.payBill(details);
+
+        await expect(billPayPage.validationErrors.filter({ hasText: message })).toHaveCount(1);
+        await expect(billPayPage.successPanel).toBeHidden();
+        await expectBalanceUnchanged(accountsPage, sourceNumber, before);
+    });
+}
+
+test('BP-21 Bill Pay rejects letters in the payee ZIP code and phone number', async ({ page }) => {
+    test.setTimeout(60000);
+    const { billPayPage, sourceNumber } = await prepareValidationCheck(page);
+
+    await billPayPage.payBill({
+        zipCode: 'ABCDE',
+        phone: 'phone-text',
+        accountNumber: '12345',
+        amount: '1.00',
+        fromAccount: sourceNumber
+    });
+    await attachScreenshot(page);
+
+    // The bill pay form only checks that these fields are not empty.
+    knownDefect('DEF-16', 'Bill Pay accepts letters in the payee ZIP code and phone number');
+    await expect(billPayPage.validationErrors).not.toHaveCount(0);
+});
+
+test('BP-02 Pay a dummy bill and verify the funding balance changes and activity is recorded', async ({ page }) => {
+    test.skip(!mutationTestsEnabled(), SKIP_REASON);
     test.setTimeout(60000);
     const { accountsPage, accounts, source: account } = await registerFundedCustomer(page);
     const before = toCents(account.balance);
-    test.skip(before < 100, 'The first account must have at least $1 available.');
     const fromAccount = account.number;
     const transactionPage = new TransactionPage(page);
     await transactionPage.openAccountActivity(fromAccount);
@@ -112,10 +152,8 @@ test('Pay a dummy bill and verify the funding balance changes and activity is re
     await expect(billPayPage.resultPanel).toContainText('Test Payee');
 
     await accountsPage.openAccountsOverview();
-    const updatedRow = accountsPage.accountRows.filter({ hasText: account.number });
-    const afterText = await updatedRow.locator('td').nth(1).textContent();
-    const after = toCents(afterText);
-    expect(after).toBe(before - 100);
+    const afterText = await accountsPage.getBalance(fromAccount);
+    expect(toCents(afterText)).toBe(before - 100);
 
     await transactionPage.openAccountActivity(fromAccount);
     const transactionsAfter = await transactionPage.getTransactionRows();
@@ -126,13 +164,12 @@ test('Pay a dummy bill and verify the funding balance changes and activity is re
         { before: transactionsBefore, after: transactionsAfter, verified: transactionEvidence });
 });
 
-test('Bill Pay accepts a one-cent payment and records its amount', async ({ page }) => {
-    test.skip(!mutationTestsEnabled(), 'Set PARABANK_MUTATION_TESTS=true to run bill-payment tests.');
+test('BP-03 Bill Pay accepts a one-cent payment and records its amount', async ({ page }) => {
+    test.skip(!mutationTestsEnabled(), SKIP_REASON);
     test.setTimeout(60000);
     const { accountsPage, accounts, source: account } = await registerFundedCustomer(page);
     const accountNumber = account.number;
     const before = toCents(account.balance);
-    test.skip(before < 1, 'The source account must have at least $0.01 available.');
     const transactionPage = new TransactionPage(page);
     await transactionPage.openAccountActivity(accountNumber);
     const transactionsBefore = await transactionPage.getTransactionRows();
@@ -144,8 +181,7 @@ test('Bill Pay accepts a one-cent payment and records its amount', async ({ page
     await expect(billPayPage.resultPanel).toContainText('Test Payee');
 
     await accountsPage.openAccountsOverview();
-    const updatedRow = accountsPage.accountRows.filter({ hasText: accountNumber });
-    const afterBalance = await updatedRow.locator('td').nth(1).textContent();
+    const afterBalance = await accountsPage.getBalance(accountNumber);
     expect(toCents(afterBalance)).toBe(before - 1);
     await transactionPage.openAccountActivity(accountNumber);
     const transactionsAfter = await transactionPage.getTransactionRows();
@@ -155,14 +191,14 @@ test('Bill Pay accepts a one-cent payment and records its amount', async ({ page
         { before: transactionsBefore, after: transactionsAfter, verified: transactionEvidence });
 });
 
-for (const [label, amount] of [
-    ['zero payment', '0'],
-    ['negative payment', '-1'],
-    ['very large payment', '999999999999'],
-    ['payment above available balance', 'above-balance']
+for (const [id, label, amount, defect] of [
+    ['BP-09', 'zero payment', '0', 'DEF-06'],
+    ['BP-10', 'negative payment', '-1', 'DEF-07'],
+    ['BP-11', 'very large payment', '999999999999', 'DEF-09'],
+    ['BP-12', 'payment above available balance', 'above-balance', 'DEF-08']
 ]) {
-    test(`Bill Pay validates ${label}`, async ({ page }) => {
-        test.skip(!mutationTestsEnabled(), 'Set PARABANK_MUTATION_TESTS=true to run bill-payment validation tests.');
+    test(`${id} Bill Pay rejects a ${label}`, async ({ page }) => {
+        test.skip(!mutationTestsEnabled(), SKIP_REASON);
         test.setTimeout(60000);
         const { accountsPage, accounts, source } = await registerFundedCustomer(page);
         const sourceNumber = source.number;
@@ -173,6 +209,7 @@ for (const [label, amount] of [
 
         const billPayPage = new BillPayPage(page);
         await billPayPage.openBillPay();
+        knownDefect(defect, `ParaBank accepts a ${label}`);
         const { responses } = await captureBankResponse(page, () => billPayPage.payBill({
             accountNumber: '000000000',
             verifyAccount: '000000000',
@@ -181,9 +218,9 @@ for (const [label, amount] of [
                 : amount,
             fromAccount: sourceNumber
         }), '/billpay');
+        await attachScreenshot(page, 'after-submit.png');
         await accountsPage.openAccountsOverview();
-        const updatedRow = accountsPage.accountRows.filter({ hasText: sourceNumber });
-        const afterBalance = await updatedRow.locator('td').nth(1).textContent();
+        const afterBalance = await accountsPage.getBalance(sourceNumber);
         const after = await accountsPage.getOverviewAccounts();
         await transactionPage.openAccountActivity(sourceNumber);
         const transactionsAfter = await transactionPage.getTransactionRows();
@@ -193,3 +230,49 @@ for (const [label, amount] of [
         expect(transactionsAfter).toEqual(transactionsBefore);
     });
 }
+
+test('BP-20 Bill Pay with three decimal places is rejected or rounded, and the account still opens', async ({ page }) => {
+    test.skip(!mutationTestsEnabled(), SKIP_REASON);
+    test.setTimeout(60000);
+    const { accountsPage, source } = await registerFundedCustomer(page);
+    const billPayPage = new BillPayPage(page);
+    await billPayPage.openBillPay();
+    await billPayPage.payBill({ accountNumber: '000000000', amount: '0.125', fromAccount: source.number });
+    await attachScreenshot(page, 'after-submit.png');
+
+    // A transfer of $0.125 left both accounts unreadable (DEF-10); check bill pay does not do the same.
+    await accountsPage.openAccountsOverview();
+    const charged = toCents(source.balance) - toCents(await accountsPage.getBalance(source.number));
+    expect([0, 12, 13]).toContain(charged);
+});
+
+test('BP-22 Bill Pay handles a 256-character payee name without an internal error', async ({ page }) => {
+    test.skip(!mutationTestsEnabled(), SKIP_REASON);
+    test.setTimeout(60000);
+    const { accountsPage, source } = await registerFundedCustomer(page);
+    const billPayPage = new BillPayPage(page);
+    await billPayPage.openBillPay();
+    await billPayPage.payBill({ name: 'P'.repeat(256), accountNumber: '000000000', amount: '1.00', fromAccount: source.number });
+
+    await expect(page.locator('#billpayResult:visible, #rightPanel .error:visible').first()).toBeVisible();
+    await expect(billPayPage.errorPanel).toBeHidden();
+    const paid = await billPayPage.successPanel.isVisible();
+
+    await accountsPage.openAccountsOverview();
+    expect(toCents(await accountsPage.getBalance(source.number))).toBe(toCents(source.balance) - (paid ? 100 : 0));
+});
+
+test('BP-23 Double-clicking Send Payment pays only once', async ({ page }) => {
+    test.skip(!mutationTestsEnabled(), SKIP_REASON);
+    test.setTimeout(60000);
+    const { accountsPage, source } = await registerFundedCustomer(page);
+    const billPayPage = new BillPayPage(page);
+    await billPayPage.openBillPay();
+    await billPayPage.fillBill({ accountNumber: '000000000', amount: '1.00', fromAccount: source.number });
+
+    await billPayPage.payButton.dblclick();
+    await expect(billPayPage.resultPanel).toContainText('Bill Payment Complete');
+
+    await accountsPage.openAccountsOverview();
+    expect(toCents(await accountsPage.getBalance(source.number))).toBe(toCents(source.balance) - 100);
+});

@@ -1,8 +1,38 @@
 # Playwright Execution Report
 
-## 1. Latest Complete Default Run
+## 1. Suite Expansion & Verification (December 4, 2026)
 
-The latest complete test run was performed on **December 3, 2026**.
+On **December 4, 2026**, the automated suite was expanded from 60 tests in 6 files to **114 tests in 7 files** (`npx playwright test --list`), adding coverage across registration edge cases, customer lookup (`Forgot login info?`), account creation/double-click checks, transfer/bill-pay boundary and validation checks, transaction search, and a new security and server-error spec (`tests/security.spec.js`).
+
+### Suite inventory (114 tests)
+
+| Spec file | Area | Total | Non-mutation (`false`) | Mutation opt-in (`true`) |
+|---|---|---:|---:|---:|
+| `tests/registration.spec.js` | Registration (`REG-01`–`REG-28`) | 23 | 23 | 0 |
+| `tests/login.spec.js` | Login, Logout & Customer Lookup (`LOG-01`–`LOG-15`) | 15 | 15 | 0 |
+| `tests/account.spec.js` | Account Overview & Creation (`ACC-01`–`ACC-08`) | 8 | 2 | 6 |
+| `tests/transfer.spec.js` | Fund Transfers (`TRF-01`–`TRF-17`) | 17 | 1 | 16 |
+| `tests/billpay.spec.js` | Bill Payments (`BP-01`–`BP-23`) | 23 | 14 | 9 |
+| `tests/transactions.spec.js` | Account Activity & Transaction Search (`TXN-01`–`TXN-18`) | 21 | 12 | 9 |
+| `tests/security.spec.js` | Security & Server Error Handling (`SEC-01`–`SEC-04`, `ERR-01`–`ERR-03`) | 7 | 6 | 1 |
+| **Total** | | **114** | **73** | **41** |
+
+### Verified checks (December 4, 2026)
+
+| Check | Outcome | Notes |
+|---|---|---|
+| Module & syntax load (`pages/`, `test-data/`, `tests/helpers/`) | Passed | All modules load cleanly |
+| `npx playwright test --list` | Passed | `114 tests in 7 files`, 0 duplicates |
+| Static page-object member cross-reference | Passed | `Missing page object members: NONE` |
+| Focused security & logout rerun (`LOG-11`, `SEC-03`, `ERR-01`, `ERR-02`) | 4 passed (`47.2s`) | After fixing bfcache reload & hidden-DOM assertions |
+| Smoke check (`ACC-01`, `LOG-02`, `LOG-03`) | 3 passed (`25.8s`) | Live check after `openAccountsOverview()` row-wait fix |
+| `LOG-10` (SQL injection payload `' OR '1'='1`) | Blocked externally | Triggered Cloudflare *"Performing security verification"* on `parabank.parasoft.com` |
+
+---
+
+## 2. Historical Complete Default Run (December 3, 2026)
+
+The latest complete default run of the earlier 50-test suite was performed on **December 3, 2026**.
 
 | Detail | Result |
 |---|---|

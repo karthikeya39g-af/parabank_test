@@ -25,6 +25,8 @@ class AccountsPage extends BasePage {
         this.accountTypeText = page.locator('#accountType');
         this.balance = page.locator('#balance');
         this.availableBalance = page.locator('#availableBalance');
+        this.heading = page.getByRole('heading', { name: 'Accounts Overview' });
+        this.overviewError = page.locator('#showError .error, #rightPanel .error');
     }
 
     async openNewAccount() {
@@ -57,17 +59,31 @@ class AccountsPage extends BasePage {
         return true;
     }
 
+
     async openAccountsOverview() {
-        await Promise.all([
-            this.page.waitForResponse(
-                res => res.url().includes('/services_proxy/bank/customers/') && res.url().includes('/accounts'),
-                { timeout: 10000 }
-            ).catch(() => null),
-            this.overviewLink.click()
+        await this.overviewLink.click();
+
+        const internalError = this.page.getByText(
+            'An internal error has occurred and has been logged.',
+            { exact: true }
+        );
+
+        await Promise.race([
+            this.accountRows.first().waitFor({
+                state: 'visible',
+                timeout: 15000
+            }),
+            internalError.waitFor({
+                state: 'visible',
+                timeout: 15000
+            }).then(() => {
+                throw new Error(
+                    'ParaBank returned an internal server error on Accounts Overview.'
+                );
+            })
         ]);
-        await this.page.locator('#accountTable').waitFor({ state: 'visible' });
-        await this.totalRow.waitFor({ state: 'visible', timeout: 5000 }).catch(() => null);
     }
+
 
     async getNewAccountNumber() {
         await this.newAccountNumber.waitFor({ state: 'visible' });
@@ -94,6 +110,13 @@ class AccountsPage extends BasePage {
 
     async getOverviewTotalText() {
         return (await this.totalRow.locator('td').nth(1).textContent()).trim();
+    }
+
+    async getBalance(accountNumber) {
+        const accounts = await this.getOverviewAccounts();
+        const match = accounts.find(account => account.number === accountNumber);
+        if (!match) throw new Error(`Account ${accountNumber} not found in overview`);
+        return match.balance;
     }
 }
 

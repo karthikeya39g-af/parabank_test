@@ -1,27 +1,31 @@
 const { test, expect } = require('@playwright/test');
-const { LoginPage } = require('../pages/LoginPage');
-const { RegisterPage } = require('../pages/RegisterPage');
 const { TransferPage } = require('../pages/TransferPage');
 const { TransactionPage } = require('../pages/TransactionPage');
-const { createUser, mutationTestsEnabled, toCents } = require('../test-data/userData');
-const { registerFundedCustomer, addSecondAccount, captureBankResponse, attachFinancialEvidence } = require('./helpers/financialSetup');
+const { mutationTestsEnabled, toCents } = require('../test-data/userData');
+const {
+    registerCustomer,
+    registerFundedCustomer,
+    addSecondAccount,
+    captureBankResponse,
+    attachFinancialEvidence,
+    attachScreenshot,
+    knownDefect
+} = require('./helpers/financialSetup');
+
+const SKIP_REASON = 'Financial tests are turned off (PARABANK_MUTATION_TESTS=false).';
 
 async function prepareTransfer(page) {
     const setup = await registerFundedCustomer(page);
     const accounts = await addSecondAccount(page, setup.accountsPage, setup.source);
     const source = accounts.find(account => account.number === setup.source.number);
     const destination = accounts.find(account => account.number !== setup.source.number);
-    test.skip(!source || !destination, 'Two distinct accounts are required for a transfer.');
-    return { ...setup, accountsPage: setup.accountsPage, accounts, source, destination };
+    expect(source, 'The funded source account should still be listed').toBeDefined();
+    expect(destination, 'A second account should exist for the transfer').toBeDefined();
+    return { ...setup, accounts, source, destination };
 }
 
-test('Transfer page displays amount and source and destination account fields', async ({ page }) => {
-    const loginPage = new LoginPage(page);
-    const registerPage = new RegisterPage(page);
-    await loginPage.openLoginPage();
-    await loginPage.openRegistration();
-    await registerPage.register(createUser());
-    await expect(registerPage.resultPanel).toContainText('Your account was created successfully.');
+test('TRF-01 Transfer page displays amount and source and destination account fields', async ({ page }) => {
+    await registerCustomer(page);
 
     const transferPage = new TransferPage(page);
     await transferPage.openTransfer();
@@ -30,20 +34,21 @@ test('Transfer page displays amount and source and destination account fields', 
     await expect(transferPage.toAccount).toBeVisible();
 });
 
-test('Transfer a controlled amount and verify both account balances change', async ({ page }) => {
-    test.skip(!mutationTestsEnabled(), 'Set PARABANK_MUTATION_TESTS=true to run fund-transfer tests.');
+test('TRF-02 Transfer a controlled amount and verify both account balances change', async ({ page }) => {
+    test.skip(!mutationTestsEnabled(), SKIP_REASON);
     test.setTimeout(60000);
     const { accountsPage, accounts: before, source: sourceAccount, destination: destinationAccount } = await prepareTransfer(page);
     const rows = accountsPage.accountRows;
-    test.skip(toCents(sourceAccount.balance) < 100, 'The source account must have at least $1 available.');
+    expect(toCents(sourceAccount.balance)).toBeGreaterThanOrEqual(100);
 
     const transferPage = new TransferPage(page);
     await transferPage.openTransfer();
     const sourceOptions = await transferPage.getAccountOptions(transferPage.fromAccount);
     const destinationOptions = await transferPage.getAccountOptions(transferPage.toAccount);
-    const source = sourceOptions.find(value => value === sourceAccount.number);
-    const destination = destinationOptions.find(value => value === destinationAccount.number);
-    test.skip(!source || !destination || source === destination, 'Two distinct accounts are required.');
+    expect(sourceOptions).toContain(sourceAccount.number);
+    expect(destinationOptions).toContain(destinationAccount.number);
+    const source = sourceAccount.number;
+    const destination = destinationAccount.number;
     const { responses } = await captureBankResponse(page, () => transferPage.transferFunds('1.00', source, destination), '/transfer');
     expect(responses.some(response => response.status >= 200 && response.status < 300)).toBe(true);
     await expect(transferPage.resultPanel).toContainText('Transfer Complete');
@@ -74,30 +79,33 @@ test('Transfer a controlled amount and verify both account balances change', asy
     await attachFinancialEvidence({ accounts: before }, responses, { accounts: after }, [transactionDetails]);
 });
 
-test('Transfer accepts $0.50 and updates both balances exactly', async ({ page }) => {
-    test.skip(!mutationTestsEnabled(), 'Set PARABANK_MUTATION_TESTS=true to run transfer boundary checks.');
+for (const [id, amount, cents] of [
+    ['TRF-03', '0.50', 50],
+    ['TRF-13', '0.01', 1]
+]) {
+    test(`${id} Transfer accepts $${amount} and updates both balances exactly`, async ({ page }) => {
+        test.skip(!mutationTestsEnabled(), SKIP_REASON);
+        test.setTimeout(60000);
+        const { accountsPage, accounts: before, source, destination } = await prepareTransfer(page);
+
+        const transferPage = new TransferPage(page);
+        await transferPage.openTransfer();
+        const { responses } = await captureBankResponse(page, () => transferPage.transferFunds(amount, source.number, destination.number), '/transfer');
+        await expect(transferPage.resultPanel).toContainText('Transfer Complete');
+        await accountsPage.openAccountsOverview();
+        const after = await accountsPage.getOverviewAccounts();
+        expect(toCents(after.find(account => account.number === source.number).balance))
+            .toBe(toCents(source.balance) - cents);
+        expect(toCents(after.find(account => account.number === destination.number).balance))
+            .toBe(toCents(destination.balance) + cents);
+        await attachFinancialEvidence({ accounts: before }, responses, { accounts: after });
+    });
+}
+
+test('TRF-04 Reloading transfer confirmation page does not duplicate the transfer', async ({ page }) => {
+    test.skip(!mutationTestsEnabled(), SKIP_REASON);
     test.setTimeout(60000);
     const { accountsPage, accounts: before, source, destination } = await prepareTransfer(page);
-    test.skip(toCents(source.balance) < 50, 'The source account must have at least $0.50 available.');
-
-    const transferPage = new TransferPage(page);
-    await transferPage.openTransfer();
-    const { responses } = await captureBankResponse(page, () => transferPage.transferFunds('0.50', source.number, destination.number), '/transfer');
-    await expect(transferPage.resultPanel).toContainText('Transfer Complete');
-    await accountsPage.openAccountsOverview();
-    const after = await accountsPage.getOverviewAccounts();
-    expect(toCents(after.find(account => account.number === source.number).balance))
-        .toBe(toCents(source.balance) - 50);
-    expect(toCents(after.find(account => account.number === destination.number).balance))
-        .toBe(toCents(destination.balance) + 50);
-    await attachFinancialEvidence({ accounts: before }, responses, { accounts: after });
-});
-
-test('Reloading transfer confirmation page does not duplicate the transfer', async ({ page }) => {
-    test.skip(!mutationTestsEnabled(), 'Set PARABANK_MUTATION_TESTS=true to run transfer boundary checks.');
-    test.setTimeout(60000);
-    const { accountsPage, accounts: before, source, destination } = await prepareTransfer(page);
-    test.skip(toCents(source.balance) < 100, 'The source account must have at least $1 available.');
 
     const transferPage = new TransferPage(page);
     await transferPage.openTransfer();
@@ -116,16 +124,20 @@ test('Reloading transfer confirmation page does not duplicate the transfer', asy
     await attachFinancialEvidence({ accounts: before }, responses, { accounts: after });
 });
 
-for (const scenario of [
-    ['empty amount', ''],
-    ['non-numeric amount', 'abc'],
-    ['zero amount', '0'],
-    ['negative amount', '-1'],
-    ['amount above available balance', 'above-balance'],
-    ['very large amount', '999999999999']
+// Each amount here should be rejected without changing balances or history.
+// The fourth value is the known defect the case exposes, if any.
+for (const [id, label, amountValue, defect] of [
+    ['TRF-05', 'empty amount', '', null],
+    ['TRF-06', 'non-numeric amount', 'abc', null],
+    ['TRF-07', 'zero amount', '0', 'DEF-01'],
+    ['TRF-08', 'negative amount', '-1', 'DEF-02'],
+    ['TRF-09', 'amount above available balance', 'above-balance', 'DEF-03'],
+    ['TRF-10', 'very large amount', '999999999999', 'DEF-04'],
+    ['TRF-12', 'amount with three decimal places', '0.125', 'DEF-10'],
+    ['TRF-16', 'amount with a thousands comma', '1,000', null]
 ]) {
-    test(`Transfer rejects ${scenario[0]}`, async ({ page }) => {
-        test.skip(!mutationTestsEnabled(), 'Set PARABANK_MUTATION_TESTS=true to run transfer boundary checks.');
+    test(`${id} Transfer rejects ${label}`, async ({ page }) => {
+        test.skip(!mutationTestsEnabled(), SKIP_REASON);
         test.setTimeout(60000);
         const { accountsPage, accounts: before, source, destination } = await prepareTransfer(page);
         const transactionPage = new TransactionPage(page);
@@ -133,10 +145,15 @@ for (const scenario of [
         const transactionsBefore = await transactionPage.getTransactionRows();
         const transferPage = new TransferPage(page);
         await transferPage.openTransfer();
-        const amount = scenario[1] === 'above-balance'
+        const amount = amountValue === 'above-balance'
             ? ((toCents(source.balance) + 100) / 100).toFixed(2)
-            : scenario[1];
+            : amountValue;
+        // Marked only after setup, so a broken setup still shows as a real failure.
+        if (defect) knownDefect(defect, `ParaBank accepts a transfer with ${label}`);
         const { responses } = await captureBankResponse(page, () => transferPage.transferFunds(amount, source.number, destination.number), '/transfer');
+        await attachScreenshot(page, 'after-submit.png');
+
+        // With DEF-10 the overview itself fails to load, which also fails this test.
         await accountsPage.openAccountsOverview();
         const after = await accountsPage.getOverviewAccounts();
         await transactionPage.openAccountActivity(source.number);
@@ -151,16 +168,18 @@ for (const scenario of [
     });
 }
 
-test('Transfer validation handles selecting the same account twice', async ({ page }) => {
-    test.skip(!mutationTestsEnabled(), 'Set PARABANK_MUTATION_TESTS=true to run transfer boundary checks.');
-    test.setTimeout(60000);
-    const { accountsPage, accounts: before, source: account } = await registerFundedCustomer(page);
+// Shared by TRF-11 and TRF-15: a transfer whose source and destination are the same account.
+async function expectSameAccountTransferRejected(page, account, accountsPage, before, pickAccounts) {
     const transactionPage = new TransactionPage(page);
     await transactionPage.openAccountActivity(account.number);
     const transactionsBefore = await transactionPage.getTransactionRows();
     const transferPage = new TransferPage(page);
     await transferPage.openTransfer();
-    const { responses } = await captureBankResponse(page, () => transferPage.transferFunds('1.00', account.number, account.number), '/transfer');
+    const { responses } = await captureBankResponse(page, () => pickAccounts
+        ? transferPage.transferFunds('1.00', account.number, account.number)
+        : transferPage.transferFunds('1.00'), '/transfer');
+    await attachScreenshot(page, 'after-submit.png');
+
     await accountsPage.openAccountsOverview();
     const after = await accountsPage.getOverviewAccounts();
     await transactionPage.openAccountActivity(account.number);
@@ -169,4 +188,54 @@ test('Transfer validation handles selecting the same account twice', async ({ pa
         { before: transactionsBefore, after: transactionsAfter });
     expect(toCents(after.find(item => item.number === account.number).balance)).toBe(toCents(account.balance));
     expect(transactionsAfter).toEqual(transactionsBefore);
+}
+
+test('TRF-11 Transfer rejects selecting the same account twice', async ({ page }) => {
+    test.skip(!mutationTestsEnabled(), SKIP_REASON);
+    test.setTimeout(60000);
+    const { accountsPage, accounts: before, source } = await registerFundedCustomer(page);
+    knownDefect('DEF-05', 'a transfer to the same account is accepted and recorded twice');
+    await expectSameAccountTransferRejected(page, source, accountsPage, before, true);
+});
+
+test('TRF-15 Transfer is rejected for a customer who has only one account', async ({ page }) => {
+    test.skip(!mutationTestsEnabled(), SKIP_REASON);
+    test.setTimeout(60000);
+    const { accountsPage, accounts: before, source } = await registerFundedCustomer(page);
+    expect(before.length).toBe(1);
+    knownDefect('DEF-05', 'with one account, both lists default to it and the transfer is accepted');
+    await expectSameAccountTransferRejected(page, source, accountsPage, before, false);
+});
+
+test('TRF-14 Double-clicking Transfer sends only one transfer', async ({ page }) => {
+    test.skip(!mutationTestsEnabled(), SKIP_REASON);
+    test.setTimeout(90000);
+    const { accountsPage, source, destination } = await prepareTransfer(page);
+    const transferPage = new TransferPage(page);
+    await transferPage.openTransfer();
+    await transferPage.fillTransfer('1.00', source.number, destination.number);
+
+    await transferPage.transferButton.dblclick();
+    await expect(transferPage.resultPanel).toContainText('Transfer Complete');
+
+    await accountsPage.openAccountsOverview();
+    expect(toCents(await accountsPage.getBalance(source.number))).toBe(toCents(source.balance) - 100);
+    expect(toCents(await accountsPage.getBalance(destination.number))).toBe(toCents(destination.balance) + 100);
+});
+
+test('TRF-17 Transfer amount with surrounding spaces is either moved as $1.00 or rejected', async ({ page }) => {
+    test.skip(!mutationTestsEnabled(), SKIP_REASON);
+    test.setTimeout(60000);
+    const { accountsPage, source, destination } = await prepareTransfer(page);
+    const transferPage = new TransferPage(page);
+    await transferPage.openTransfer();
+    await transferPage.transferFunds(' 1.00 ', source.number, destination.number);
+    await expect(page.locator('#showResult:visible, #showError:visible').first()).toBeVisible();
+    const completed = await transferPage.successPanel.isVisible();
+
+    // Whatever the page says must match what happened to the balances.
+    await accountsPage.openAccountsOverview();
+    const moved = completed ? 100 : 0;
+    expect(toCents(await accountsPage.getBalance(source.number))).toBe(toCents(source.balance) - moved);
+    expect(toCents(await accountsPage.getBalance(destination.number))).toBe(toCents(destination.balance) + moved);
 });

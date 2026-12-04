@@ -27,6 +27,15 @@ class TransactionPage extends BasePage {
         this.activityGoButton = page.locator('input[value="Go"]');
         this.resultPanel = page.locator('#rightPanel');
         this.visibleErrors = page.locator('#rightPanel .error:visible');
+        this.searchError = page.locator('#errorContainer');
+        this.transactionIdError = page.locator('#transactionIdError');
+        this.transactionDateError = page.locator('#transactionDateError');
+        this.dateRangeError = page.locator('#dateRangeError');
+        this.amountError = page.locator('#amountError');
+    }
+
+    async selectSearchAccount(accountNumber) {
+        await this.accountNumber.selectOption(accountNumber);
     }
 
     async openFindTransactions() {

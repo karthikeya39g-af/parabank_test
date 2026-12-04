@@ -17,6 +17,9 @@ class BillPayPage extends BasePage {
         this.payButton = page.getByRole('button', { name: 'Send Payment' });
         this.resultPanel = page.locator('#rightPanel');
         this.visibleErrors = page.locator('#rightPanel .error:visible');
+        this.validationErrors = this.visibleErrors;
+        this.successPanel = page.locator('#billpayResult');
+        this.errorPanel = page.locator('#billpayError');
     }
 
     async openBillPay() {
@@ -31,7 +34,7 @@ class BillPayPage extends BasePage {
         await this.fromAccount.locator('option').first().waitFor({ state: 'attached', timeout: 3000 }).catch(() => null);
     }
 
-    async payBill({ name = 'Test Payee', address = '1 Sample Road', city = 'Test City',
+    async fillBill({ name = 'Test Payee', address = '1 Sample Road', city = 'Test City',
         state = 'CA', zipCode = '90210', phone = '5551234567', accountNumber,
         verifyAccount = accountNumber, amount, fromAccount }) {
         await this.payeeName.fill(name);
@@ -44,6 +47,10 @@ class BillPayPage extends BasePage {
         await this.verifyAccount.fill(verifyAccount || '');
         await this.amount.fill(String(amount ?? ''));
         if (fromAccount) await this.fromAccount.selectOption(fromAccount);
+    }
+
+    async payBill(details) {
+        await this.fillBill(details);
         await this.payButton.click();
     }
 }
