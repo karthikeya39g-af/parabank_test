@@ -1,79 +1,157 @@
 # ParaBank Test Cases
 
-**Latest default full-suite run (2026-12-03):** 50 total, 32 passed, 0 failed, 18 skipped. The date-range test passed in the full run after its timeout was increased to 60 seconds. In each row, the Status column records the latest verified outcome for that case; for financial cases it records the separate opt-in result. Those same financial cases were intentionally skipped in the default run because mutations were disabled. All financial tests use disposable customers, not `.env` credentials.
+This document contains the test cases I prepared and executed for the ParaBank banking application. It covers the main application modules, the results I observed, and some additional scenarios I identified during testing.
 
-## 1. Existing and Implemented Test Cases
+I tested normal user activities as well as invalid inputs and boundary cases.
 
-| ID | Module | Category | Test Scenario | Preconditions | Test Steps | Test Data | Expected Result | Actual Result | Status | Priority | Test Type |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| REG-01 | Registration | Existing | Register valid customer | Logged out | Open Register; fill unique data; submit | Generated `qa_` user | Customer created; welcome message and `Accounts Overview` link appear | Passed in final run | Passed | High | Positive |
-| REG-02 | Registration | Existing | Existing username rejected | Customer exists | Register unique user; logout; register again with same username | Same `qa_` username | Duplicate username validation (`This username already exists`) is shown | Confirmed duplicate validation; transient trace artifact ENOENT observed on context close in one run, verified in rerun | Passed | High | Negative |
-| REG-03 | Registration | Strengthened | Empty required fields | Registration form open | Click `Register` with blank form | Empty fields | All 10 required fields show validation (`First name is required.`, `Password confirmation is required.`, etc.) | Passed in final run (10 `.error` messages verified) | Passed | High | Boundary |
-| REG-04 | Registration | Existing | Password mismatch | Registration form open | Fill required fields with mismatched passwords; submit | Different confirm password | Rejected with `Passwords did not match` | Passed in final run | Passed | High | Negative |
-| REG-09 | Registration | Existing | Whitespace and non-numeric contact probe | Logged out | Register with padded `firstName` and text in phone/zip/ssn | `  QA  `, `phone-text`, `zip-text`, `ssn-text` | Record actual app behavior without inventing limits | Passed; ParaBank accepted these values (recorded in annotation) | Passed | Medium | Exploratory |
-| REG-10 | Registration | Existing | Minimum text length (1-char first name) | Registration form open | Register unique user with `firstName = 'A'` | `A` | Customer is registered and username shown | Passed in final run | Passed | Medium | Boundary |
-| REG-11 | Registration | Newly implemented | Optional Phone # left blank | Registration form open | Fill 10 required fields; leave `phone` empty; submit | `phone = ''` | Registration succeeds (`Phone #` is optional in ParaBank) | Passed in final run | Passed | Medium | Boundary |
-| REG-12 | Registration | Newly implemented | Leading/trailing spaces in username preserved | Logged out | Register with `` `  qa_...  ` ``; logout; test login trimmed vs padded | Padded & trimmed username | Padded login succeeds; trimmed login fails; the displayed `<h1>` heading collapses spaces | Passed in final run | Passed | Medium | Edge |
-| LOG-01 | Login/Logout | Existing | Registration and login E2E | Logged out | Register user; logout; login with same credentials | Generated `qa_` user | `Accounts Overview` heading and `Log Out` link appear | Passed in final run | Passed | High | E2E |
-| LOG-02 | Login/Logout | Strengthened | Invalid credentials | Logged out | Submit unknown username/password | Dummy credentials | `The username and password could not be verified.` | Passed in final run | Passed | High | Negative |
-| LOG-03 | Login/Logout | Strengthened | Empty credentials | Logged out | Submit blank username and password | Empty strings | `Please enter a username and password.` | Passed in final run | Passed | Medium | Boundary |
-| LOG-04 | Login/Logout | Newly implemented | Login does not trim username spaces | Registered user exists | Attempt login with leading/trailing spaces around username | `` `  ${username}  ` `` | Rejected with `The username and password could not be verified.` | Passed in final run | Passed | Medium | Edge |
-| LOG-05 | Login/Logout | Fixed/Expanded | Logout protection & reload check | Logged in newly registered user | Logout; open `overview.htm`, `transfer.htm`, `billpay.htm`; reload `overview.htm` | Registered `qa_` user | Protected pages require login; `Log Out` link is absent | Passed in final full run | Passed | High | Edge |
-| ACC-01 | Account Overview | Restored/Fixed | Overview lists accounts and accurate Total | Newly registered customer | Open `Accounts Overview`; inspect rows and `Total` | Disposable account | Numeric account rows exclude `Total` row; `Total` equals sum of balances in integer cents | Passed in final default run | Passed | High | Positive |
-| ACC-02 | Bank Account Creation | Restored | Account type dropdown offers Checking & Savings | Newly registered customer | Open `Open New Account`; inspect `#type` and `#fromAccountId` | `CHECKING`, `SAVINGS` | Both account types selectable and source dropdown visible | Passed in final default run | Passed | Medium | Positive |
-| ACC-03 | Bank Account Creation | Restored/Strengthened | Create Checking account (`>= $100` source) | Fresh disposable customer with `>= $100`; explicit opt-in | Select `CHECKING` and funded source; submit; verify overview & activity | Funded account; `$100.00` min | `Account Opened!`; new account has `$100.00`; source drops by `$100.00`; initial activity recorded | Passed in opt-in run; account number, type, balance, and source deduction verified | Passed (opt-in) | High | Positive |
-| ACC-04 | Bank Account Creation | Restored/Strengthened | Create Savings account (`>= $100` source) | Fresh disposable customer with `>= $100`; explicit opt-in | Select `SAVINGS` and funded source; submit; verify overview & activity | Funded account; `$100.00` min | `Account Opened!`; new account has `$100.00`; source drops by `$100.00`; initial activity recorded | Passed in opt-in run; account number, type, balance, and source deduction verified | Passed (opt-in) | High | Positive |
-| TRF-01 | Fund Transfers | Existing | Transfer form controls visible | Newly registered customer | Open `Transfer Funds` | Disposable account | Amount, source, and destination controls visible | Passed in final default run | Passed | Medium | Positive |
-| TRF-02 | Fund Transfers | Fixed | Transfer `$1.00` E2E to Find Transactions | Two disposable accounts; explicit opt-in | Transfer `$1.00`; check both balances; capture `txId` from `href`; search `txId` | `$1.00` | Balances update by 100 cents; Find Transactions returns 1 row with `href` containing `id=${txId}` | Passed in opt-in run; exact ID, type, amount, and both balances verified | Passed (opt-in) | High | E2E |
-| TRF-03 | Fund Transfers | Existing | Transfer `$0.50` exact cent update | Two disposable accounts; explicit opt-in | Transfer `$0.50`; check both balances in cents | `$0.50` | Source decreases by 50 cents, destination increases by 50 cents | Passed in opt-in run | Passed (opt-in) | Medium | Boundary |
-| TRF-04 | Fund Transfers | Newly implemented | Reloading after transfer does not duplicate | Two disposable accounts; explicit opt-in | Transfer `$1.00`; reload page; check overview balances | `$1.00` | Reload resets form; balances change only once (`100` cents) | Passed in opt-in run | Passed (opt-in) | Medium | Edge |
-| TRF-05 | Fund Transfers | Existing | Reject empty transfer amount | Two disposable accounts; explicit opt-in | Submit `''`; check response, balances and history | `''` | Transfer rejected; balances and transaction history unchanged | Passed in opt-in run; HTTP 400; no state change | Passed (opt-in) | High | Negative |
-| TRF-06 | Fund Transfers | Newly implemented | Reject non-numeric transfer amount | Two disposable accounts; explicit opt-in | Submit `'abc'`; check response, balances and history | `'abc'` | Transfer rejected; balances and transaction history unchanged | Passed in opt-in run; HTTP 400; no state change | Passed (opt-in) | High | Negative |
-| TRF-07 | Fund Transfers | Existing | Reject zero transfer amount | Two disposable accounts; explicit opt-in | Submit `'0'`; check response, balances and history | `'0'` | Transfer should be rejected; no transaction should be recorded | Failed in opt-in run: HTTP 200 and a `$0.00` `Funds Transfer Sent` row (balances unchanged) | Failed (confirmed app defect) | High | Boundary |
-| TRF-08 | Fund Transfers | Existing | Reject negative transfer amount | Two disposable accounts; explicit opt-in | Submit `'-1'`; compare balances and transaction history | `'-1'` | Transfer should be rejected; balances and history unchanged | Failed in opt-in run: HTTP 200; source `$415.50`→`$416.50`, destination `$100.00`→`$99.00` | Failed (confirmed app defect) | High | Negative |
-| TRF-09 | Fund Transfers | Existing | Reject transfer above available balance | Two disposable accounts; explicit opt-in | Submit source balance + `$1`; compare balances and history | `$416.50` | Transfer should be rejected; balances and history unchanged | Failed in opt-in run: HTTP 200; source `$415.50`→`-$1.00`, destination `$100.00`→`$516.50` | Failed (confirmed app defect) | High | Boundary |
-| TRF-10 | Fund Transfers | Existing | Reject very large transfer amount | Two disposable accounts; explicit opt-in | Submit `999999999999`; compare balances and history | `999999999999` | Transfer should be rejected; balances and history unchanged | Failed in opt-in run: HTTP 200; source ends at `-$999,999,999,583.50` | Failed (confirmed app defect) | High | Boundary |
-| TRF-11 | Fund Transfers | Existing | Handle selecting same source and destination account | One disposable account; explicit opt-in | Submit `$1.00` with same source & destination | Same account | Transfer should be rejected; balance and history unchanged | Failed in opt-in run: balances unchanged, but both sent and received `$1.00` rows were recorded | Failed (confirmed app defect) | Medium | Edge |
-| BP-01 | Bill Payments | Strengthened | Bill Pay form displays all fields | Newly registered customer | Open `Bill Pay` | Disposable account | All payee fields, account/verify, amount, source, and `Send Payment` visible | Passed in final default run | Passed | Medium | Positive |
-| BP-02 | Bill Payments | Strengthened | Pay `$1.00` dummy bill & verify activity | Fresh funded disposable account; explicit opt-in | Pay `$1.00`; verify confirmation, balance `-100` cents, and activity row | Dummy payee; `$1.00` | Confirmation shown; balance `-100` cents; `Bill Payment to Test Payee` in activity | Passed in opt-in run; transaction ID, description, amount, and deduction verified | Passed (opt-in) | High | Positive |
-| BP-03 | Bill Payments | Existing | Pay `$0.01` one-cent bill E2E | Fresh funded disposable account; explicit opt-in | Pay `$0.01`; verify confirmation, balance `-1` cent, and activity `$0.01` | Dummy payee; `$0.01` | Balance decreases by 1 cent and `$0.01` appears in activity | Passed in opt-in run; transaction ID, description, amount, and deduction verified | Passed (opt-in) | Medium | E2E |
-| BP-04 | Bill Payments | Strengthened | Validate empty payee details | Newly registered disposable customer | Submit blank payee fields with `$1.00`; endpoint is blocked | Blank payee | Rejected with `Payee name is required.` and balance unchanged | Passed in final default run; payment endpoint blocked | Passed | High | Negative |
-| BP-05 | Bill Payments | Strengthened | Validate empty payment amount | Newly registered disposable customer | Submit `amount = ''`; endpoint is blocked | `''` | Rejected with `The amount cannot be empty.` and balance unchanged | Passed in final default run; payment endpoint blocked | Passed | High | Boundary |
-| BP-06 | Bill Payments | Strengthened | Validate non-numeric payee account | Newly registered disposable customer | Submit `accountNumber = 'invalid'`; endpoint is blocked | `'invalid'` | Rejected with `Please enter a valid number.` and balance unchanged | Passed in final default run; payment endpoint blocked | Passed | High | Negative |
-| BP-07 | Bill Payments | Strengthened | Validate mismatched account & confirmation | Newly registered disposable customer | Submit `000000000` vs `111111111`; endpoint is blocked | Mismatched IDs | Rejected with `The account numbers do not match.` and balance unchanged | Passed in final default run; payment endpoint blocked | Passed | High | Negative |
-| BP-08 | Bill Payments | Newly implemented | Validate non-numeric payment amount | Newly registered disposable customer | Submit `amount = 'abc'`; endpoint is blocked | `'abc'` | Rejected with `Please enter a valid amount.` and balance unchanged | Passed in final default run; payment endpoint blocked | Passed | High | Negative |
-| BP-09 | Bill Payments | Existing | Reject zero payment | Fresh funded disposable account; explicit opt-in | Submit `amount = '0'`; compare balance and history | `'0'` | Reject; do not create a transaction | Failed in opt-in run: HTTP 200; balance unchanged but a `$0.00` bill-payment row was recorded | Failed (confirmed app defect) | High | Boundary |
-| BP-10 | Bill Payments | Existing | Reject negative payment | Fresh funded disposable account; explicit opt-in | Submit `amount = '-1'`; compare balance and history | `'-1'` | Reject; leave balance and history unchanged | Failed in opt-in run: HTTP 200; balance rose from `$515.50` to `$516.50` | Failed (confirmed app defect) | High | Negative |
-| BP-11 | Bill Payments | Existing | Reject very large payment (`999999999999`) | Fresh funded disposable account; explicit opt-in | Submit `999999999999`; compare balance and history | `999999999999` | Reject; leave balance and history unchanged | Failed in opt-in run: HTTP 200; balance ended at `-$999,999,999,483.50` | Failed (confirmed app defect) | High | Boundary |
-| BP-12 | Bill Payments | Existing | Reject payment above available balance | Fresh funded disposable account; explicit opt-in | Submit balance + `$1`; compare balance and history | `$516.50` | Reject; leave balance and history unchanged | Failed in opt-in run: HTTP 200; `$515.50` balance ended at `-$1.00` | Failed (confirmed app defect) | High | Boundary |
-| TXN-01 | Activity & Search | Fixed | Open account details & transaction table | Newly registered customer with account | Click first account; verify `#accountId`, `#accountType`, `#balance`, table/empty message | Disposable account | Account details match clicked ID; table or `No transactions found.` visible | Passed in final default run | Passed | High | Positive |
-| TXN-02 | Activity & Search | Fixed | Account Activity Credit/Debit filtering | Newly registered customer with account | Open `activity.htm`; filter `Debit` then `Credit` | `All`, `Credit`, `Debit` | `Debit` rows only populate Debit column; `Credit` rows only populate Credit column | Passed in final default run | Passed | Medium | Positive |
-| TXN-03 | Find Transactions | Existing | Find Transactions exposes supported search fields | Newly registered user | Open `Find Transactions`; verify all controls | Generated `qa_` user | Account selector, ID, Date, Date Range, Amount fields and buttons visible | Passed in final run | Passed | Medium | Positive |
-| TXN-04 | Find Transactions | Fixed | Search non-existent valid-range ID (`99999999`) | Newly registered customer | Search `99999999` by ID | `99999999` | `Transaction Results` shown with `0` rows | Passed in final default run | Passed | Medium | Negative |
-| TXN-05 | Find Transactions | Newly implemented | Search non-numeric transaction ID (`abc`) | Newly registered customer | Search `'abc'` by ID | `'abc'` | `Invalid transaction ID` visible error | Passed in final default run | Passed | Medium | Negative |
-| TXN-06 | Find Transactions | Strengthened | Search non-matching amount (`7777.77`) | Newly registered customer | Search `7777.77` by amount | `7777.77` | `Transaction Results` shown with `0` rows | Passed in final default run | Passed | Medium | Positive |
-| TXN-07 | Find Transactions | Newly implemented | Search invalid amount (`abc`) | Newly registered customer | Search `'abc'` by amount | `'abc'` | `Invalid amount` visible error | Passed in final default run | Passed | Medium | Negative |
-| TXN-08 | Find Transactions | Strengthened | Search non-matching date (`01-01-2020`) | Newly registered customer | Search `01-01-2020` by date | `01-01-2020` | `Transaction Results` shown with `0` rows | Passed in final default run | Passed | Medium | Boundary |
-| TXN-09 | Find Transactions | Newly implemented | Search invalid date format (`not-a-date`) | Newly registered customer | Search `'not-a-date'` by date | `'not-a-date'` | `Invalid date format` visible error | Passed in final default run | Passed | Medium | Negative |
-| TXN-10 | Find Transactions | Strengthened | Search valid & reversed date ranges | Newly registered customer | Search `01-01-2020..12-31-2030`, then `12-31-2030..01-01-2020` | Valid & reversed range | `Transaction Results` displayed; reversed range returns `0` rows | Latest full run passed in 27.4 seconds with the 60-second timeout | Passed in latest full run | Medium | Boundary |
+## 1. Latest Test Execution
 
----
+I ran the complete default test suite on **December 3, 2026**.
 
-## 2. Newly Suggested Scenarios (Not Yet Automated in `tests/`)
+| Result | Count |
+|---|---:|
+| Total test cases | 50 |
+| Passed | 32 |
+| Failed | 0 |
+| Skipped | 18 |
 
-This list contains proposed coverage and historical exploratory notes. Claims from earlier probes were not rechecked in the current run and should not be treated as current confirmed defects.
+The date-range transaction search also passed after I increased its timeout to 60 seconds.
 
-| ID & Name | Why It Is Important | Preconditions | Steps | Test Data | Expected Result | Priority | Supported by Actual App? | Should It Be Automated? |
-|---|---|---|---|---|---|---|---|---|
-| **SUG-01:** Open account with source balance `< $100` | UI states a `$100.00` minimum deposit is required; verifies whether server enforces it | Disposable user with an account whose balance is between `$1.00` and `$99.99` | Open `Open New Account`; select account with `< $100`; submit | Account with e.g. `$91.00` | Earlier probe reported the account opened and source overdrew; not rechecked in the current run | High | Previously observed; revalidation pending | Yes (guarded by mutation flag) |
-| **SUG-02:** Search transaction ID exceeding 32-bit integer (`999999999999`) | Prevents unhandled server errors on boundary IDs | Newly registered customer | Open `Find Transactions`; enter `999999999999`; click `Find Transactions` | `999999999999` | Earlier probe reported an internal error; not rechecked in the current run | Medium | Previously observed; revalidation pending | Yes (non-mutating negative test) |
-| **SUG-03:** Registration with whitespace-only required fields (`"   "`) | Ensures blank spaces cannot bypass required-field validation | Logged out | Open `Register`; enter `"   "` in `First Name`; fill remaining fields; submit | `firstName = "   "` | Earlier probe reported acceptance; not rechecked in the current run | Medium | Previously observed; revalidation pending | Yes |
-| **SUG-04:** Transfer 3-decimal precision amount (`0.125`) | Financial precision must reject or cleanly truncate sub-cent inputs rather than create rounding discrepancies | Two disposable funded accounts | Transfer `0.125`; compare response, UI, balances, and activity | `0.125` | Earlier probe reported a display/ledger rounding difference; not rechecked in the current run | Medium | Previously observed; revalidation pending | Yes (guarded by mutation flag) |
-| **SUG-05:** Account Activity filter by current month (`December` on `12-03-2026`) | Ensures month filter matches transactions dated in that month | Account with transaction dated `12-03-2026` | Open `activity.htm`; select `December`; click `Go` | Period=`December`, Type=`All` | Earlier probe reported no matching row; not rechecked in the current run | Medium | Previously observed; revalidation pending | Yes (needs further verification across server dates) |
-| **SUG-06:** Duplicate click / double-submission on Transfer & Bill Pay | Rapid double-clicking `Transfer` or `Send Payment` could debit twice | Disposable funded account | Click `Send Payment` or `Transfer` twice rapidly before response returns | `$1.00` | Only one transaction should be processed | High | Unverified; not run | Yes (guarded by mutation flag) |
-| **SUG-07:** Browser Back after Logout (`goBack()`) | Sensitive banking data must not remain visible via history cache | Logged in, viewed `Accounts Overview`, then logged out | Click `Log Out`; trigger browser `Back` | Valid user | Should not expose cached account balances | High | Earlier probe reported cached content; current test does not cover browser Back; revalidation pending | Yes (non-mutating) |
-| **SUG-08:** Direct access to `activity.htm?id=...` when logged out | Ensures API-backed activity endpoint enforces authentication | Logged out | Navigate directly to `activity.htm?id=<known_id>` | Account ID | Returns login-required behavior without exposing account activity | High | Earlier probe reported HTTP 401; revalidation pending | Yes (non-mutating) |
-| **SUG-09:** Maximum input lengths on Registration & Payee fields | Prevents DB truncation or 500 errors on oversized strings | Logged out / logged in | Enter 256+ character strings into `First Name`, `Address`, `Payee Name` | 256-char string | Graceful validation error or safe length limit without 500 crash | Low | Unverified | Optional exploratory |
-| **SUG-10:** Network / 500 error handling on AJAX endpoints (`transfer`, `billpay`, `findtrans`) | Verifies UI surfaces clear error feedback when backend fails | Logged in | Intercept `/services_proxy/bank/*` with HTTP `500` via Playwright `page.route()` and submit | Mocked 500 | Displays clear error message and does not falsely show confirmation | Medium | Unverified; not run | Yes (mocked route, zero state mutation) |
-| **SUG-11:** Session expiration / timeout protection | Verifies idle or invalidated `JSESSIONID` cookie redirects to login on protected action | Logged in | Clear `JSESSIONID` cookie; attempt `Transfer` or `Accounts Overview` | Cleared session cookie | Redirects to login or rejects with `401`; no silent state mutation | High | Unverified; not run | Yes |
-| **SUG-12:** Registration with missing individual fields (`Zip Code`, `SSN`, `Confirm`) | Confirms every required field has its own server-side validator | Logged out | Submit registration omitting one required field at a time | Valid user minus 1 field | Exact field error shown (`Zip Code is required.`, `Social Security Number is required.`, etc.) | Medium | Yes | Yes (non-mutating) |
+**Important:** The status column below shows the latest verified result for each test. Financial mutation tests were tested separately using the opt-in setting. They were intentionally skipped in the latest default run because `PARABANK_MUTATION_TESTS=false`.
+
+For financial tests, I used disposable customers instead of depending on the customer credentials stored in `.env`.
+
+## 2. Implemented Test Cases
+
+### Registration
+
+| ID | Test scenario | Test data / steps | Expected result | Actual result | Status |
+|---|---|---|---|---|---|
+| REG-01 | Register a valid customer | Register using a unique generated `qa_` username | Customer should be created, and the welcome message and Accounts Overview link should appear | Registration completed successfully | Passed |
+| REG-02 | Reject an existing username | Register a customer, log out, and try registering again with the same username | An error message should appear for the duplicate username | `This username already exists` was displayed. A temporary trace artifact error occurred during one run, so I checked the scenario again | Passed |
+| REG-03 | Submit registration with all fields empty | Open Register and submit the form without entering any details | Required-field validation should appear for all 10 fields | All 10 `.error` messages were verified | Passed |
+| REG-04 | Reject mismatched passwords | Enter different values in the password and confirmation fields | Registration should be rejected with a password mismatch message | `Passwords did not match` appeared | Passed |
+| REG-09 | Check whitespace and non-numeric contact values | Enter a padded first name and text in phone, ZIP and SSN fields | Record how the application handles these values | ParaBank accepted the supplied values | Passed |
+| REG-10 | Register with a one-character first name | Enter `A` as the first name | Customer registration should succeed | Registration succeeded | Passed |
+| REG-11 | Leave the phone number blank | Complete the required fields but leave Phone # empty | Registration should succeed because the phone number is optional | Registration succeeded | Passed |
+| REG-12 | Check leading and trailing username spaces | Register with a username containing spaces, then try logging in with padded and trimmed versions | The application should handle the padded username consistently | Login with the padded username succeeded, while login with the trimmed username failed. The displayed heading collapsed the spaces | Passed |
+
+### Login and Logout
+
+| ID | Test scenario | Test data / steps | Expected result | Actual result | Status |
+|---|---|---|---|---|---|
+| LOG-01 | Register and log in using the same account | Register a customer, log out, and log in again | Accounts Overview and Log Out should be visible | Login completed successfully | Passed |
+| LOG-02 | Reject invalid credentials | Enter an unknown username and password | An invalid-credentials message should appear | `The username and password could not be verified.` appeared | Passed |
+| LOG-03 | Reject empty login credentials | Submit the login form with both fields empty | A required login message should appear | `Please enter a username and password.` appeared | Passed |
+| LOG-04 | Check username whitespace handling | Add spaces before and after a valid username | The padded username should be treated as invalid | `The username and password could not be verified.` appeared | Passed |
+| LOG-05 | Verify logout protection | Log out, directly open `overview.htm`, `transfer.htm` and `billpay.htm`, and reload overview | Protected pages should require login, and Log Out should not be visible | Protected-page and reload checks passed | Passed |
+
+### Account Overview and Creation
+
+| ID | Test scenario | Test data / steps | Expected result | Actual result | Status |
+|---|---|---|---|---|---|
+| ACC-01 | Verify account overview and total balance | Open Accounts Overview and check the account rows and Total value | Total should equal the sum of all account balances, without including the Total row itself | Account rows and total were verified using integer cents | Passed |
+| ACC-02 | Check account creation form controls | Open Open New Account and inspect the account type and source selectors | Checking and Savings options should be available, along with the source account selector | Both account types and the source selector were visible | Passed |
+| ACC-03 | Create a Checking account | Use a disposable customer with at least `$100`, enable mutation tests, and create an account | New account should receive `$100`, the source account should decrease by `$100`, and initial activity should be recorded | Account number, type, balance and source deduction were verified | Passed (opt-in) |
+| ACC-04 | Create a Savings account | Use a disposable customer with at least `$100`, enable mutation tests, and create an account | New account should receive `$100`, the source account should decrease by `$100`, and initial activity should be recorded | Account number, type, balance and source deduction were verified | Passed (opt-in) |
+
+### Fund Transfers
+
+| ID | Test scenario | Test data / steps | Expected result | Actual result | Status |
+|---|---|---|---|---|---|
+| TRF-01 | Verify transfer form controls | Open Transfer Funds | Amount, source account and destination account controls should be visible | All expected controls were visible | Passed |
+| TRF-02 | Transfer `$1.00` and find the transaction | Transfer money between two disposable accounts, check balances, capture the transaction ID from its link and search for it | Source should decrease by 100 cents, destination should increase by 100 cents, and the matching transaction should appear | Transaction ID, type, amount and both balances were verified | Passed (opt-in) |
+| TRF-03 | Verify an exact `$0.50` transfer | Transfer 50 cents and compare both account balances | Source should decrease by 50 cents and destination should increase by 50 cents | Exact cent-level balance changes were verified | Passed (opt-in) |
+| TRF-04 | Check that reloading does not duplicate a transfer | Transfer `$1.00`, reload the page and check the balances | The form should reset, and the balances should change only once | No duplicate transfer was observed | Passed (opt-in) |
+| TRF-05 | Reject an empty transfer amount | Submit the transfer form with an empty amount and check the response, balances and history | Request should be rejected without changing account balances or history | HTTP 400 was returned, and no account or history changes occurred | Passed (opt-in) |
+| TRF-06 | Reject a non-numeric transfer amount | Enter `abc` and check the response, balances and history | Request should be rejected without changing account balances or history | HTTP 400 was returned, and no account or history changes occurred | Passed (opt-in) |
+| TRF-07 | Reject a zero-value transfer | Enter `0` and check the balances and transaction history | Request should be rejected, and no transaction should be recorded | HTTP 200 was returned, and a `$0.00` Funds Transfer Sent row was recorded. Balances remained unchanged | Failed – confirmed application defect |
+| TRF-08 | Reject a negative transfer | Enter `-1` and compare both account balances | Request should be rejected, and neither balance should change | HTTP 200 was returned. Source changed from `$415.50` to `$416.50`, while destination changed from `$100.00` to `$99.00` | Failed – confirmed application defect |
+| TRF-09 | Reject a transfer above the available balance | Enter an amount that is `$1` more than the source balance | Request should be rejected without changing balances or history | HTTP 200 was returned. Source changed from `$415.50` to `-$1.00`, while destination changed from `$100.00` to `$516.50` | Failed – confirmed application defect |
+| TRF-10 | Reject a very large transfer | Enter `999999999999` | Request should be rejected without changing balances or history | HTTP 200 was returned, and the source account ended at `-$999,999,999,583.50` | Failed – confirmed application defect |
+| TRF-11 | Prevent transfers to the same account | Select the same account as both source and destination and submit `$1.00` | Transfer should be rejected without changing the balance or transaction history | Balances remained unchanged, but both sent and received `$1.00` rows were recorded | Failed – confirmed application defect |
+
+### Bill Payments
+
+| ID | Test scenario | Test data / steps | Expected result | Actual result | Status |
+|---|---|---|---|---|---|
+| BP-01 | Verify Bill Pay form fields | Open Bill Pay | Payee details, account and confirmation fields, amount, source account and Send Payment button should be visible | All expected fields were visible | Passed |
+| BP-02 | Pay a `$1.00` bill | Use a funded disposable account and dummy payee, then check confirmation, balance and activity | Confirmation should appear, the balance should decrease by 100 cents, and the payment should appear in activity | Transaction ID, description, amount and deduction were verified | Passed (opt-in) |
+| BP-03 | Pay a one-cent bill | Submit a `$0.01` payment and check the balance and activity | Balance should decrease by one cent, and activity should show `$0.01` | Transaction ID, description, amount and deduction were verified | Passed (opt-in) |
+| BP-04 | Validate empty payee details | Submit the form with empty payee fields and `$1.00`; block the payment endpoint | Required payee validation should appear, and the balance should remain unchanged | `Payee name is required.` appeared, and the endpoint was blocked | Passed |
+| BP-05 | Validate an empty payment amount | Submit an empty amount and block the payment endpoint | Empty amount should be rejected, and the balance should remain unchanged | `The amount cannot be empty.` appeared, and the endpoint was blocked | Passed |
+| BP-06 | Reject a non-numeric payee account | Enter `invalid` as the account number and block the endpoint | Invalid account number should be rejected | `Please enter a valid number.` appeared, and the endpoint was blocked | Passed |
+| BP-07 | Reject mismatched account numbers | Enter `000000000` and `111111111` in the account and confirmation fields | Mismatched account numbers should be rejected | `The account numbers do not match.` appeared, and the endpoint was blocked | Passed |
+| BP-08 | Reject a non-numeric payment amount | Enter `abc` as the payment amount and block the endpoint | Invalid amount should be rejected, and the balance should remain unchanged | `Please enter a valid amount.` appeared, and the endpoint was blocked | Passed |
+| BP-09 | Reject a zero-value payment | Enter `0` and check the balance and transaction history | Payment should be rejected, and no transaction should be recorded | HTTP 200 was returned. Balance remained unchanged, but a `$0.00` bill-payment row was recorded | Failed – confirmed application defect |
+| BP-10 | Reject a negative payment | Enter `-1` and compare the account balance | Payment should be rejected without changing the balance or history | HTTP 200 was returned, and the balance increased from `$515.50` to `$516.50` | Failed – confirmed application defect |
+| BP-11 | Reject a very large payment | Enter `999999999999` | Payment should be rejected without changing the balance | HTTP 200 was returned, and the balance ended at `-$999,999,999,483.50` | Failed – confirmed application defect |
+| BP-12 | Reject a payment above the available balance | Enter an amount that is `$1` more than the available balance | Payment should be rejected without changing the balance or history | HTTP 200 was returned, and the balance changed from `$515.50` to `-$1.00` | Failed – confirmed application defect |
+
+### Account Activity and Transaction Search
+
+| ID | Test scenario | Test data / steps | Expected result | Actual result | Status |
+|---|---|---|---|---|---|
+| TXN-01 | Open account details and transaction history | Select an account and check its details and transaction table | Correct account details should appear, along with the transaction table or an empty-history message | Account ID, type, balance and table/empty message were verified | Passed |
+| TXN-02 | Filter account activity by Credit and Debit | Open `activity.htm`, select Debit and then Credit | Transactions should appear in the correct Debit or Credit column | Filtering and column placement worked as expected | Passed |
+| TXN-03 | Verify Find Transactions search fields | Open Find Transactions | Account selector, ID, Date, Date Range and Amount fields should be available | All expected controls were visible | Passed |
+| TXN-04 | Search for a non-existent transaction ID | Search using `99999999` | Transaction Results should appear with zero rows | Zero rows were returned | Passed |
+| TXN-05 | Reject a non-numeric transaction ID | Search using `abc` | An invalid transaction ID message should appear | `Invalid transaction ID` appeared | Passed |
+| TXN-06 | Search for an amount with no matching transaction | Search using `7777.77` | Transaction Results should appear with zero rows | Zero rows were returned | Passed |
+| TXN-07 | Reject a non-numeric transaction amount | Search using `abc` | An invalid amount message should appear | `Invalid amount` appeared | Passed |
+| TXN-08 | Search for a date with no matching transaction | Search using `01-01-2020` | Transaction Results should appear with zero rows | Zero rows were returned | Passed |
+| TXN-09 | Reject an invalid date format | Search using `not-a-date` | An invalid date format message should appear | `Invalid date format` appeared | Passed |
+| TXN-10 | Search using valid and reversed date ranges | Search `01-01-2020..12-31-2030`, then reverse the dates | A valid range should display results, while a reversed range should return zero rows | Passed in the latest full run in 27.4 seconds with a 60-second timeout | Passed |
+
+## 3. Additional Scenarios Identified During Testing
+
+While exploring the application, I also identified some scenarios that could be added to the test suite.
+
+These are **not included in the 50 implemented test cases above**.
+
+Some of them came from earlier exploratory testing. Since they have not been checked again in the current run, I have kept them as pending observations rather than treating them as confirmed defects.
+
+| ID | Suggested scenario | Why it matters | Expected behavior / current observation | Automation plan |
+|---|---|---|---|---|
+| SUG-01 | Open an account with less than `$100` available | Checks whether the server enforces the minimum deposit | An earlier test reported that the account opened and the source account became overdrawn. Needs rechecking | Yes – mutation guard required |
+| SUG-02 | Search using a transaction ID above the 32-bit integer range | Checks how the application handles unusually large IDs | An earlier test reported an internal error. Needs rechecking | Yes – non-mutating |
+| SUG-03 | Register using whitespace-only required fields | Checks whether spaces can bypass required-field validation | An earlier test reported that registration was accepted. Needs rechecking | Yes |
+| SUG-04 | Transfer an amount with three decimal places (`0.125`) | Checks financial precision and rounding | An earlier test reported a difference between the displayed amount and ledger rounding. Needs rechecking | Yes – mutation guard required |
+| SUG-05 | Filter Account Activity by the current month | Checks whether the month filter shows transactions from that month | An earlier test did not find a matching row for December 3, 2026. Needs rechecking | Yes – verify across server dates |
+| SUG-06 | Double-click Transfer or Send Payment | Checks whether repeated clicks can create duplicate transactions | Only one transaction should be processed. Not yet tested | Yes – mutation guard required |
+| SUG-07 | Use browser Back after logout | Checks whether account data remains visible through browser history | An earlier test reported cached content. Current logout tests do not cover browser Back | Yes – non-mutating |
+| SUG-08 | Open `activity.htm?id=...` while logged out | Checks whether account activity is protected | An earlier test reported HTTP 401. Needs rechecking | Yes – non-mutating |
+| SUG-09 | Submit maximum-length registration and payee fields | Checks whether very long values cause database truncation or server errors | The application should validate oversized values without returning HTTP 500. Not yet tested | Optional exploratory test |
+| SUG-10 | Simulate HTTP 500 responses on AJAX endpoints | Checks how the UI behaves when the backend fails | The UI should show a clear error instead of displaying a false success message | Yes – mock response with Playwright |
+| SUG-11 | Test session expiration | Checks whether protected operations reject expired sessions | The application should redirect to login or reject the request without changing account data | Yes |
+| SUG-12 | Omit individual required registration fields | Checks whether each required field has its own validation | The relevant field-specific error should appear, such as `Zip Code is required.` | Yes – non-mutating |
+
+## 4. Test Data and Execution Notes
+
+- Registration tests use generated usernames with the `qa_` prefix to avoid conflicts with existing customers.
+- Financial tests use disposable customers and accounts.
+- Financial mutation tests are controlled using `PARABANK_MUTATION_TESTS`.
+- The default setting is `false`, so account creation, transfers and bill payments that change stored data are skipped.
+- Bill Pay validation tests block the payment endpoint so invalid form submissions do not accidentally submit payments.
+- Balance comparisons use integer cents where appropriate to avoid floating-point calculation errors.
+- Transaction searches check both the displayed results and the relevant transaction IDs.
+
+## 5. Final Coverage Summary
+
+The implemented test suite contains 50 test cases across six areas.
+
+| Module | Test cases |
+|---|---:|
+| Registration | 8 |
+| Login and Logout | 5 |
+| Account Overview and Creation | 4 |
+| Fund Transfers | 11 |
+| Bill Payments | 12 |
+| Account Activity and Transaction Search | 10 |
+| **Total** | **50** |
+
+The latest default run passed 32 tests. The remaining 18 financial mutation tests were intentionally skipped. I tested those financial workflows separately using the opt-in setting, which helped me identify application-level validation issues.
+
+I did not limit the testing to checking whether a page or button worked. I also checked validation messages, HTTP responses, account balances, transaction records, and whether the values shown on the screen matched the actual account activity.
+
+For more details about test execution, refer to `execution-report.md`. For reproduction steps and evidence related to the confirmed findings, refer to `bug-report.md`.
