@@ -203,21 +203,20 @@ ParaBank is a public demo application. Its availability, response time and store
 
 | Scenario | Current status |
 |---|---|
-| Browser Back after logout | Not tested separately |
-| Account creation with less than `$100` available | Earlier observation exists; revalidation pending |
-| Empty transaction history | No dedicated test currently exists |
-| Server and network failure handling | Not yet automated |
+| Empty transaction history (`ACC-09` candidate) | No dedicated test currently exists |
+| Idle-session timeout (`SEC-05` candidate) | Requires documented or measured timeout threshold |
+| Cross-browser execution (Firefox, WebKit) | Current suite targets Chromium |
+
+*(Previously listed gaps — Browser Back after logout, `< $100` account creation, and HTTP 500 error handling — are now automated as `LOG-11`, `ACC-05`, and `ERR-01`–`ERR-03`.)*
 
 These are remaining coverage areas, not confirmed defects.
 
 ## 8. Final Summary
 
-The project contains 50 test cases across registration, login, account management, fund transfers, bill payments and transaction history.
+The project now contains **114 test cases across 7 files** (registration, login/lookup, account management, fund transfers, bill payments, transaction history, and security/server-error handling).
 
-The latest complete default run finished with **32 passed, 0 failed and 18 intentionally skipped**. The skipped tests involve financial operations that require explicit opt-in.
+In default mode (`PARABANK_MUTATION_TESTS=false`), 73 non-mutation tests run and 41 financial mutation tests are intentionally skipped. The earlier December 3 default run (50-test suite) finished with **32 passed, 0 failed, and 18 skipped**.
 
-Separate financial runs using disposable customers helped identify application-level validation problems involving zero, negative, above-balance and very large financial amounts.
+Separate financial runs and the expanded defect annotations (`DEF-01`–`DEF-17`) documented application-level validation and security gaps involving zero, negative, above-balance, three-decimal, and oversized financial amounts, as well as cross-customer API access (`SEC-01`) and SSN-only customer lookup (`LOG-15`).
 
-The testing process also demonstrated why checking only a confirmation message is insufficient for banking operations. Verifying account balances and transaction history provides stronger evidence of the actual result.
-
-For individual test scenarios, refer to `test-cases.md`. For defect reproduction steps, refer to `bug-report.md`.
+For individual test scenarios, refer to `test-cases.md`. For defect reproduction steps and automation fixes, refer to `bug-report.md`.

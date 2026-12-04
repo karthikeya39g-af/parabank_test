@@ -6,7 +6,7 @@ I received an assignment to test the ParaBank banking application using Playwrig
 
 ## 2. Building the Automation
 
-I started with registration and login, then moved to account creation, fund transfers, bill payments, and transaction history. I used the Page Object Model to keep the code organized.
+I started with registration and login, then moved to account creation, fund transfers, bill payments, transaction history, and security/server-error checks (`tests/security.spec.js`, `pages/CustomerLookupPage.js`). I used the Page Object Model to keep the code organized.
 
 Initially, I found it a little difficult to manage page elements and understand how the application loaded data. Gradually, I became more comfortable with Playwright, locators, assertions, and reusable page methods.
 
@@ -30,15 +30,15 @@ This taught me that a success message does not always mean an operation is corre
 
 ## 5. Test Results
 
-My latest default test execution had:
+The earlier complete default execution on December 3, 2026 had:
 
-- Total tests: 60
+- Total tests: 50
 - Passed: 32
 - Failed: 0
 - Skipped: 18
 - Execution time: 6.8 minutes
 
-The 18 skipped tests were financial operations that I kept disabled by default to avoid changing shared demo data. I tested some of those separately using disposable customers.
+On December 4, 2026, the automated suite was expanded to **114 tests across 7 files** (73 non-mutation tests enabled by default and 41 financial mutation tests disabled by default via `PARABANK_MUTATION_TESTS=false`), adding boundary, lookup, security, and simulated HTTP 500 error-handling scenarios.
 
 ## 6. What I Learned
 
